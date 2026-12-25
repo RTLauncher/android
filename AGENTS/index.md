@@ -5,7 +5,7 @@ Start here before editing the repository.
 ## Identity & Constants
 - **App name:** `RTLauncher` (`LAUNCHER_NAME = "rtlauncher"`)
 - **Android package:** `live.starexx` (`packaging/android/java/live/starexx/`)
-- **Version scheme:** `v0.1{major}{minor}{fix}` (no separator; configured in `packaging/android/build_apk.py`)
+- **Version scheme:** `v0.1(000 + n)` — increments by `+1` each release (`v0.1000`, `v0.1001`, `v0.1002`, ...) in `packaging/android/build_apk.py`
 - **Target repo:** `RTLauncher/android` (`main` branch, `v*` release tags)
 - **ABIs:** `arm64-v8a` (primary, Vulkan required, native-mod dylibs + `libadrenotools`), `armeabi-v7a`, `x86_64`, `x86`
 

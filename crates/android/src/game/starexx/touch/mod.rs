@@ -1063,6 +1063,7 @@ impl Game<'_> {
             // The finger that opened it lifts on the new screen: that is not a tap beside its field.
             if self.touch.wanted {
                 self.touch.tap_from = None;
+                self.touch.ime_seen = false;
             }
         }
         #[cfg(target_os = "android")]
@@ -1139,6 +1140,7 @@ impl Game<'_> {
         if wanted {
             self.touch.context = Some(context);
             self.touch.keyboard_request = true;
+            self.touch.ime_seen = false;
         }
         false
     }
@@ -1168,6 +1170,7 @@ impl Game<'_> {
         self.touch.context = self.text_context().or(Some("manual"));
         self.touch.wanted = true;
         self.touch.keyboard_request = true;
+        self.touch.ime_seen = false;
         self.android_keyboard(true);
     }
 

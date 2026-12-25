@@ -726,10 +726,17 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                InputMethodManager keyboard =
-                        (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (keyboard != null) {
-                    keyboard.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+                if (isFinishing() || isDestroyed() || getWindow() == null) {
+                    return;
+                }
+                try {
+                    InputMethodManager keyboard =
+                            (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    android.view.View decor = getWindow().getDecorView();
+                    if (keyboard != null && decor != null && decor.getWindowToken() != null) {
+                        keyboard.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+                    }
+                } catch (RuntimeException ignored) {
                 }
             }
         });
@@ -747,11 +754,18 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (mirror == null) {
-                    mirror = new TextMirror(MainActivity.this);
-                    addContentView(mirror, new android.view.ViewGroup.LayoutParams(1, 1));
+                if (isFinishing() || isDestroyed() || getWindow() == null) {
+                    return;
                 }
-                mirror.show(text, cursor, anchor, maxLength, flags, generation);
+                try {
+                    if (mirror == null) {
+                        mirror = new TextMirror(MainActivity.this);
+                        addContentView(mirror, new android.view.ViewGroup.LayoutParams(1, 1));
+                    }
+                    mirror.show(text, cursor, anchor, maxLength, flags, generation);
+                } catch (Throwable t) {
+                    android.util.Log.w("rtlauncher", "showTextMirror failed", t);
+                }
             }
         });
     }
@@ -762,8 +776,13 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (mirror != null) {
+                if (isFinishing() || isDestroyed() || mirror == null) {
+                    return;
+                }
+                try {
                     mirror.update(text, cursor, anchor, maxLength, flags, generation);
+                } catch (Throwable t) {
+                    android.util.Log.w("rtlauncher", "updateTextMirror failed", t);
                 }
             }
         });
@@ -774,11 +793,20 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (mirror != null) {
+                if (isFinishing() || isDestroyed() || mirror == null) {
+                    return;
+                }
+                try {
                     mirror.hide();
-                    android.view.View game = getWindow().getDecorView();
-                    game.setFocusableInTouchMode(true);
-                    game.requestFocus();
+                    if (getWindow() != null) {
+                        android.view.View game = getWindow().getDecorView();
+                        if (game != null) {
+                            game.setFocusableInTouchMode(true);
+                            game.requestFocus();
+                        }
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("rtlauncher", "hideTextMirror failed", t);
                 }
             }
         });

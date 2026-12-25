@@ -1889,26 +1889,28 @@ pub fn update_controls_overlay(
     #[cfg(target_os = "android")]
     {
         let _ = with_activity(|env, activity| {
-            let jbtns = env.new_string(active_btns)?;
-            env.call_method(
-                activity,
-                "updateControlsOverlay",
-                "(ZZZFLjava/lang/String;IFFFFZ)V",
-                &[
-                    jni::objects::JValue::Bool(u8::from(visible)),
-                    jni::objects::JValue::Bool(u8::from(in_menu)),
-                    jni::objects::JValue::Bool(u8::from(hide_gui)),
-                    jni::objects::JValue::Float(global_opacity),
-                    jni::objects::JValue::Object(&jbtns),
-                    jni::objects::JValue::Int(active_stick_idx),
-                    jni::objects::JValue::Float(stick_anchor_x),
-                    jni::objects::JValue::Float(stick_anchor_y),
-                    jni::objects::JValue::Float(stick_knob_x),
-                    jni::objects::JValue::Float(stick_knob_y),
-                    jni::objects::JValue::Bool(u8::from(forward_locked)),
-                ],
-            )?;
-            Ok(())
+            env.with_local_frame(4, |env| {
+                let jbtns = env.new_string(active_btns)?;
+                env.call_method(
+                    activity,
+                    "updateControlsOverlay",
+                    "(ZZZFLjava/lang/String;IFFFFZ)V",
+                    &[
+                        jni::objects::JValue::Bool(u8::from(visible)),
+                        jni::objects::JValue::Bool(u8::from(in_menu)),
+                        jni::objects::JValue::Bool(u8::from(hide_gui)),
+                        jni::objects::JValue::Float(global_opacity),
+                        jni::objects::JValue::Object(&jbtns),
+                        jni::objects::JValue::Int(active_stick_idx),
+                        jni::objects::JValue::Float(stick_anchor_x),
+                        jni::objects::JValue::Float(stick_anchor_y),
+                        jni::objects::JValue::Float(stick_knob_x),
+                        jni::objects::JValue::Float(stick_knob_y),
+                        jni::objects::JValue::Bool(u8::from(forward_locked)),
+                    ],
+                )?;
+                Ok(())
+            })
         });
     }
     #[cfg(not(target_os = "android"))]

@@ -79,6 +79,9 @@ final class TextMirror extends EditText {
         // Focusable only while shown, so the focus never comes back to it on its own.
         setFocusable(false);
         setFocusableInTouchMode(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+        }
         setFilters(new InputFilter[] {new Limit()});
         addTextChangedListener(new TextWatcher() {
             @Override
@@ -100,22 +103,37 @@ final class TextMirror extends EditText {
                     return false;
                 }
                 flush();
-                onMirrorAction();
+                safeAction();
                 return true;
             }
         });
         ready = true;
     }
 
+    private void safeAction() {
+        try {
+            onMirrorAction();
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    private void safeKey(int keyCode) {
+        try {
+            onMirrorKey(keyCode);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
     /** Focused, holding the game's field, and the keyboard up. */
     void show(String text, int cursor, int anchor, int maxLength, int flags, int generation) {
+        setVisibility(VISIBLE);
         setFocusable(true);
         setFocusableInTouchMode(true);
         update(text, cursor, anchor, maxLength, flags, generation);
         requestFocus();
         removeCallbacks(showKeyboard);
         showTries = 0;
-        showKeyboard.run();
+        post(showKeyboard);
     }
 
     /** showKeyboard's attempts so far. */
@@ -125,7 +143,38 @@ final class TextMirror extends EditText {
     private final Runnable showKeyboard = new Runnable() {
         @Override
         public void run() {
-            if (hasFocus() && !keyboard.showSoftInput(TextMirror.this, 0) && ++showTries < 10) {
+            if (!isFocusable() || keyboard == null) {
+                return;
+            }
+            if (!isAttachedToWindow()) {
+                if (++showTries < 15) {
+                    postDelayed(this, 50);
+                }
+                return;
+            }
+            if (!hasFocus()) {
+                requestFocus();
+                if (++showTries < 15) {
+                    postDelayed(this, 50);
+                }
+                return;
+            }
+            boolean shown = false;
+            try {
+                shown = keyboard.showSoftInput(TextMirror.this, InputMethodManager.SHOW_IMPLICIT);
+            } catch (RuntimeException ignored) {
+            }
+            if (!shown && android.os.Build.VERSION.SDK_INT >= 30) {
+                try {
+                    android.view.WindowInsetsController controller = getWindowInsetsController();
+                    if (controller != null) {
+                        controller.show(android.view.WindowInsets.Type.ime());
+                        shown = true;
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+            if (!shown && ++showTries < 15) {
                 postDelayed(this, 50);
             }
         }
@@ -138,6 +187,9 @@ final class TextMirror extends EditText {
      * go first: the game keeps them over its own change.
      */
     void update(String text, int cursor, int anchor, int maxLength, int flags, int generation) {
+        if (text == null) {
+            text = "";
+        }
         flush();
         this.generation = generation;
         this.maxLength = maxLength;
@@ -145,6 +197,9 @@ final class TextMirror extends EditText {
         muted = true;
         try {
             Editable editable = getText();
+            if (editable == null) {
+                return;
+            }
             boolean same = editable.toString().equals(text);
             if (!same) {
                 // The keyboard's word in progress ends with the text it was in.
@@ -152,15 +207,21 @@ final class TextMirror extends EditText {
                 editable.replace(0, editable.length(), text);
             }
             if (cursor >= 0) {
-                Selection.setSelection(editable, index(text, anchor), index(text, cursor));
+                int len = editable.length();
+                int selStart = Math.max(0, Math.min(index(text, anchor), len));
+                int selEnd = Math.max(0, Math.min(index(text, cursor), len));
+                Selection.setSelection(editable, selStart, selEnd);
             }
             // A new kind of text restarts the keyboard; new text does too, so it reads it again.
             restart = !setKind(flags) && !same;
         } finally {
             muted = false;
         }
-        if (restart) {
-            keyboard.restartInput(this);
+        if (restart && keyboard != null) {
+            try {
+                keyboard.restartInput(this);
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 
@@ -168,8 +229,11 @@ final class TextMirror extends EditText {
     void hide() {
         flush();
         removeCallbacks(showKeyboard);
-        if (hasFocus()) {
-            keyboard.hideSoftInputFromWindow(getWindowToken(), 0);
+        if (hasFocus() && keyboard != null && getWindowToken() != null) {
+            try {
+                keyboard.hideSoftInputFromWindow(getWindowToken(), 0);
+            } catch (RuntimeException ignored) {
+            }
         }
         // Clears the focus too.
         setFocusable(false);
@@ -210,9 +274,14 @@ final class TextMirror extends EditText {
         int end = getSelectionEnd();
         // Restarts the keyboard, and may set the text again.
         setInputType(type);
-        int length = getText().length();
-        Selection.setSelection(getText(), Math.max(0, Math.min(start, length)),
-                Math.max(0, Math.min(end, length)));
+        setMaxLines((flags & MULTILINE) != 0 ? Integer.MAX_VALUE : 1);
+        setHorizontallyScrolling((flags & MULTILINE) == 0);
+        Editable editable = getText();
+        if (editable != null) {
+            int length = editable.length();
+            Selection.setSelection(editable, Math.max(0, Math.min(start, length)),
+                    Math.max(0, Math.min(end, length)));
+        }
         return true;
     }
 
@@ -241,13 +310,20 @@ final class TextMirror extends EditText {
     }
 
     private void report() {
-        String text = getText().toString();
+        Editable editable = getText();
+        if (editable == null) {
+            return;
+        }
+        String text = editable.toString();
         int length = text.length();
         // Selection's start is the end that stays (the anchor), its end the cursor.
         int anchor = Math.max(0, Math.min(getSelectionStart(), length));
         int cursor = Math.max(0, Math.min(getSelectionEnd(), length));
-        onMirrorEdit(text, text.codePointCount(0, cursor), text.codePointCount(0, anchor),
-                generation);
+        try {
+            onMirrorEdit(text, text.codePointCount(0, cursor), text.codePointCount(0, anchor),
+                    generation);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
     }
 
     @Override
@@ -280,7 +356,7 @@ final class TextMirror extends EditText {
                 if ((flags & MULTILINE) == 0) {
                     if (down) {
                         flush();
-                        onMirrorAction();
+                        safeAction();
                     }
                     return true;
                 }
@@ -288,7 +364,7 @@ final class TextMirror extends EditText {
                 break;
             case KeyEvent.KEYCODE_DEL:
                 // With nothing before the cursor: the game's Backspace.
-                game = getSelectionStart() == getSelectionEnd() && getSelectionEnd() <= 0;
+                game = getText() == null || (getSelectionStart() == getSelectionEnd() && getSelectionEnd() <= 0);
                 break;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -305,11 +381,14 @@ final class TextMirror extends EditText {
         if (game) {
             if (down) {
                 flush();
-                onMirrorKey(code);
+                safeKey(code);
             }
             return true;
         }
-        dispatchKeyEvent(event);
+        try {
+            super.dispatchKeyEvent(event);
+        } catch (RuntimeException ignored) {
+        }
         return true;
     }
 
@@ -318,19 +397,27 @@ final class TextMirror extends EditText {
         @Override
         public CharSequence filter(CharSequence source, int start, int end, Spanned dest,
                 int dstart, int dend) {
-            if (muted || maxLength <= 0) {
+            if (muted || maxLength <= 0 || source == null || dest == null) {
                 return null;
             }
-            int kept = Character.codePointCount(dest, 0, dest.length())
-                    - Character.codePointCount(dest, dstart, dend);
+            int sLen = source.length();
+            int s = Math.max(0, Math.min(start, sLen));
+            int e = Math.max(s, Math.min(end, sLen));
+            int dLen = dest.length();
+            int ds = Math.max(0, Math.min(dstart, dLen));
+            int de = Math.max(ds, Math.min(dend, dLen));
+            int kept = Character.codePointCount(dest, 0, dLen)
+                    - Character.codePointCount(dest, ds, de);
             int room = maxLength - kept;
-            if (Character.codePointCount(source, start, end) <= room) {
+            int incoming = Character.codePointCount(source, s, e);
+            if (incoming <= room) {
                 return null;
             }
             if (room <= 0) {
                 return "";
             }
-            return source.subSequence(start, Character.offsetByCodePoints(source, start, room));
+            int cut = Character.offsetByCodePoints(source, s, Math.min(room, incoming));
+            return source.subSequence(s, Math.min(cut, e));
         }
     }
 }

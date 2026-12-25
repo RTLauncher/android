@@ -389,6 +389,8 @@ impl Screen {
             }
             61 => {
                 self.clear();
+                self.dismiss_error = true;
+                self.page = Page::Add;
                 accounts::cancel();
             }
             62 | 63 => {
@@ -414,7 +416,7 @@ impl Screen {
                 let prev = self.page;
                 self.clear();
                 self.dismiss_error = true;
-                if matches!(prev, Page::Offline | Page::Ely)
+                if matches!(prev, Page::Offline | Page::Ely | Page::Signing)
                     || (self.first_launch && prev != Page::List)
                 {
                     self.page = Page::Add;
@@ -489,6 +491,8 @@ impl Screen {
         ) {
             accounts::cancel();
             self.clear();
+            self.dismiss_error = true;
+            self.page = Page::Add;
             return true;
         }
         if matches!(self.page, Page::Offline | Page::Ely) {
@@ -594,5 +598,23 @@ mod tests {
         screen.clear();
         assert!(!screen.show_password);
         assert!(screen.password.is_empty());
+    }
+    #[test]
+    fn cancel_and_back_from_microsoft_signin_return_to_choose_account() {
+        let mut screen = Screen {
+            page: Page::Signing,
+            microsoft: true,
+            ..Default::default()
+        };
+        screen.click(61, 267.0);
+        assert_eq!(screen.page, Page::Add);
+        assert!(screen.dismiss_error);
+
+        screen.page = Page::Signing;
+        screen.microsoft = true;
+        screen.dismiss_error = false;
+        screen.click(70, 267.0);
+        assert_eq!(screen.page, Page::Add);
+        assert!(screen.dismiss_error);
     }
 }
