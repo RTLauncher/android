@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="loading_bg">#FFF0323E</color>
+    <color name="loading_bg_dark">#FF000000</color>
+    <style name="App.Game" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/loading_bg</item>
+    </style>
+    <style name="App.Game.Mono" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/loading_bg_dark</item>
+    </style>
+    <style name="App.ControlEditor" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:soundEffectsEnabled">false</item>
+    </style>
+</resources>

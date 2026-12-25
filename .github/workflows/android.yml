@@ -1,0 +1,225 @@
+name: android
+# All four RTLauncher APKs, built manually via workflow_dispatch on GitHub's runners: each ABI is kept as an artifact,
+# signed with the debug key in ANDROID_KEYSTORE_BASE64 so one installs over another (a throwaway key where that secret
+# is missing). Running on a v* tag or with publish_release=true signs with the release key held in the secrets of the
+# `release` environment (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD) and
+# publishes it as the latest release, with packaging/android/release-notes.md. The APK holds no game files: players
+# prepare those from their own copy.
+#
+# The release key is RTLauncher/android's, in its `release` environment. Other manual runs build RTLauncher Preview
+# (live.starexx.preview, build_apk.py --preview), installed beside the release and signed with the repository's own
+# test key in ANDROID_KEYSTORE_BASE64 (alias rtlauncher, password android); runs elsewhere publish nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Sign with the release key and publish a GitHub Release (all 4 ABIs)
+        type: boolean
+        default: false
+      keep_symbols:
+        description: Ship the library unstripped, for a profiler (simpleperf) to name its functions
+        type: boolean
+        default: false
+      release_key:
+        description: Build as a release does (release key, fast profile) without publishing, to install over a release; kept a day
+        type: boolean
+        default: false
+      native_mods:
+        description: A test with these native mods of native-mods/ compiled in (ids, separated by spaces), by native_build.sh
+        type: string
+        default: ''
+      wasm_probe:
+        description: Also build packaging/android/wasm-probe, a wasm mod that says its hooks ran, as an artifact (arm64)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  RELEASE_BUILD: ${{ (github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key || inputs.publish_release)) && 'true' || 'false' }}
+  PREVIEW: ${{ !(github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key || inputs.publish_release)) && 'true' || 'false' }}
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
+          - { abi: x86_64, target: x86_64-linux-android }
+          - { abi: x86, target: i686-linux-android }
+    # The release key's environment, for upstream RTLauncher/android only.
+    environment: ${{ (github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key || inputs.publish_release)) && 'release' || '' }}
+    runs-on: ubuntu-latest
+    # A release's fast profile builds slower (fewer codegen units, fewer at once: below).
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # JDK 25 compiles/link-checks original exporters; the build-tools supply d8/apksigner.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install the build-tools, platform and NDK build_apk.py pins
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+      - name: Install Rust for Android and cargo-ndk
+        run: |
+          # The Rust Horizon pins (tools/ci/rust-version), as its CI and the launcher's native mods build with.
+          # rust-src: build_apk.py builds the std with the game (its TLS_FLAGS).
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target ${{ matrix.target }}
+          cargo install cargo-ndk --version 3.5.4 --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-${{ matrix.abi }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/rtlauncher' }}
+      - name: Unpack signing keystore
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DEBUG_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ "$RELEASE_BUILD" = true ] && [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/rtlauncher-release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/rtlauncher-release.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-rtlauncher}" >> "$GITHUB_ENV"
+            echo "ANDROID_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          elif [ -n "$DEBUG_KEYSTORE" ]; then
+            mkdir -p target/android
+            echo "$DEBUG_KEYSTORE" | base64 -d > target/android/debug.keystore
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; using an ephemeral debug keystore. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD, and ANDROID_KEY_PASSWORD in GitHub Secrets so updates install cleanly."
+          fi
+      # Swap prevents OOM when linking fast profile on 16 GB GitHub runners.
+      - name: Make room for the release build
+        if: env.RELEASE_BUILD == 'true'
+        run: |
+          sudo swapoff -a || true
+          where=/mnt size=20G
+          avail=$(df --output=avail -BG "$where" 2>/dev/null | tail -1 | tr -dc 0-9)
+          if [ "${avail:-0}" -lt 30 ]; then where=$RUNNER_TEMP size=10G; fi
+          sudo fallocate -l "$size" "$where/release.swap"
+          sudo chmod 600 "$where/release.swap"
+          sudo mkswap "$where/release.swap" > /dev/null
+          sudo swapon "$where/release.swap"
+          free -h
+          echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
+      # Compile v2: the arm64 APK's game is a set of Rust libraries (the mod API's crates and the mod host among
+      # them), so a native mod plays from a small library of its own beside them, which mod-builds' store builds
+      # for this commit and profile (its store-base.yml runs this same build). The other ABIs have no store.
+      - name: The game and the mod API as dylibs
+        if: matrix.abi == 'arm64-v8a' && !inputs.native_mods
+        run: python3 tools/android_native_sdk.py prepare
+      - name: Build the APK
+        env:
+          RUSTFLAGS: ${{ matrix.abi == 'arm64-v8a' && !inputs.native_mods && '-C prefer-dynamic' || '' }}
+          ABI: ${{ matrix.abi }}
+          MODS: ${{ inputs.native_mods }}
+          PROFILE: ${{ env.RELEASE_BUILD == 'true' && 'fast' || 'quick' }}
+          VARIANT: ${{ env.PREVIEW == 'true' && '--preview' || '' }}
+        # Releases with the fast profile (fewer codegen units: a little quicker in game). With native mods, the APK
+        # native_build.sh makes, named after them.
+        run: |
+          if [ -z "$MODS" ]; then
+            python packaging/android/build_apk.py --abi "$ABI" --profile "$PROFILE" $VARIANT ${{ inputs.keep_symbols && '--keep-symbols' || '' }}
+            exit 0
+          fi
+          bundles=()
+          for id in $MODS; do
+            [[ "$id" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "native-mods/$id/mixins/$id/horizon-mixin.toml" ]] || \
+              { echo "$id is not a mod of native-mods/"; exit 1; }
+            bundles+=("native-mods/$id/mixins/$id")
+          done
+          bash packaging/android/native_build.sh . "$RUNNER_TEMP/native" "${bundles[@]}"
+          mkdir -p target/android
+          for apk in "$RUNNER_TEMP"/native/minecraft-*.apk "$RUNNER_TEMP"/native/rtlauncher-*.apk; do
+            [ -e "$apk" ] || continue
+            cp "$apk" "target/android/$(basename "${apk%.apk}")-$(echo $MODS | tr ' ' '-').apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minecraft-apk-${{ matrix.abi }}
+          path: target/android/rtlauncher-*.apk
+          if-no-files-found: error
+          # A test build with the release key installs over a release: anyone may download a public
+          # repository's artifacts, so it goes after a day.
+          retention-days: ${{ inputs.release_key && 1 || 90 }}
+      # The library with its symbols, to read the frames of native crashes in diagnostic ZIPs
+      # (docs/android-diagnostics.md). Builds with native mods don't make one.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ matrix.abi }}
+          path: target/android/lib*-symbols.so
+          if-no-files-found: ignore
+          retention-days: 90
+      # With the cargo-horizon-mod and the Rust build_apk.py built the wasm std with (build_apk.py `wasm_std`).
+      - name: Build the wasm probe mod
+        if: inputs.wasm_probe && matrix.abi == 'arm64-v8a'
+        working-directory: packaging/android/wasm-probe
+        run: ../../../target/debug/cargo-horizon-mod horizon-mod build --wasm
+      - uses: actions/upload-artifact@v4
+        if: inputs.wasm_probe && matrix.abi == 'arm64-v8a'
+        with:
+          name: wasm-probe
+          path: packaging/android/wasm-probe/target/horizon-mod/*.hmod
+          if-no-files-found: error
+
+  release:
+    # Publish once, only after every architecture has built and signed successfully.
+    needs: apk
+    if: github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: minecraft-apk-*
+          path: target/android
+          merge-multiple: true
+      - name: Check all release APKs
+        run: |
+          APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
+          python3 packaging/android/release_assets.py --version "v$APK_VERSION"
+      # Publish or update the GitHub Release for this repository.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v${APK_VERSION}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" target/android/rtlauncher-*.apk --clobber
+            gh release edit "$TAG" --title "RTLauncher $TAG" --latest
+          else
+            gh release create "$TAG" target/android/rtlauncher-*.apk \
+              --target "$GITHUB_SHA" \
+              --title "RTLauncher $TAG" --notes-file packaging/android/release-notes.md \
+              --latest
+          fi
+      # Upstream's native mod workflow dispatch on tagged RTLauncher/android releases.
+      - name: Build its native mods
+        if: github.repository == 'RTLauncher/android' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/branches/rtlauncher" >/dev/null 2>&1; then
+            gh workflow run native-mods.yml -R "$GITHUB_REPOSITORY" --ref rtlauncher -f version="${GITHUB_REF_NAME#v}"
+          else
+            echo "Skipping native-mods.yml dispatch: no rtlauncher branch"
+          fi
