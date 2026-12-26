@@ -181,6 +181,8 @@ public class MainActivity extends NativeActivity {
     private boolean overlayHiddenForEditor;
     private boolean lastOverlayVisible;
     private boolean activityResumed;
+    private boolean imeVisible;
+    private boolean mirrorActive;
 
     public float getDisplayRefreshRate() {
         try {
@@ -225,8 +227,13 @@ public class MainActivity extends NativeActivity {
         });
     }
 
+    private boolean shouldShowOverlay() {
+        return activityResumed && lastOverlayVisible && !overlayHiddenForEditor
+                && !imeVisible && !mirrorActive && !isFinishing() && !isDestroyed();
+    }
+
     private void attachOverlayWindow() {
-        if (controlsOverlay == null || overlayAttached) {
+        if (controlsOverlay == null || overlayAttached || !shouldShowOverlay()) {
             return;
         }
         final View decor = getWindow() != null ? getWindow().getDecorView() : null;
@@ -238,7 +245,7 @@ public class MainActivity extends NativeActivity {
             decor.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (activityResumed && !overlayHiddenForEditor && lastOverlayVisible) {
+                    if (shouldShowOverlay()) {
                         attachOverlayWindow();
                         updateOverlayVisibility();
                     }
@@ -255,8 +262,6 @@ public class MainActivity extends NativeActivity {
                             | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                            | WindowManager.LayoutParams.FLAG_FULLSCREEN
                             | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     android.graphics.PixelFormat.TRANSLUCENT);
             lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
@@ -290,8 +295,7 @@ public class MainActivity extends NativeActivity {
         if (controlsOverlay == null) {
             return;
         }
-        boolean show = activityResumed && lastOverlayVisible && !overlayHiddenForEditor;
-        if (show) {
+        if (shouldShowOverlay()) {
             if (!overlayAttached) {
                 attachOverlayWindow();
             }
@@ -299,8 +303,8 @@ public class MainActivity extends NativeActivity {
                 controlsOverlay.setVisibility(View.VISIBLE);
                 controlsOverlay.invalidate();
             }
-        } else if (overlayAttached) {
-            controlsOverlay.setVisibility(View.GONE);
+        } else {
+            detachOverlayWindow();
         }
     }
 
@@ -458,7 +462,13 @@ public class MainActivity extends NativeActivity {
                         public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
                             view.post(() -> displayPreferences.layout());
                             if (Build.VERSION.SDK_INT >= 30) {
-                                onImeHeight(insets.getInsets(WindowInsets.Type.ime()).bottom);
+                                int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                                onImeHeight(imeBottom);
+                                boolean ime = imeBottom > 0;
+                                if (ime != imeVisible) {
+                                    imeVisible = ime;
+                                    updateOverlayVisibility();
+                                }
                                 // The keyboard brings the navigation bar back, and it stayed
                                 // after the keyboard went: home sat beside the chat's keys.
                                 if (insets.isVisible(WindowInsets.Type.navigationBars())
@@ -510,6 +520,8 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        imeVisible = false;
+        mirrorActive = false;
         updateOverlayVisibility();
         displayPreferences.listen(false);
         super.onPause();
@@ -758,6 +770,8 @@ public class MainActivity extends NativeActivity {
                     return;
                 }
                 try {
+                    mirrorActive = true;
+                    updateOverlayVisibility();
                     if (mirror == null) {
                         mirror = new TextMirror(MainActivity.this);
                         addContentView(mirror, new android.view.ViewGroup.LayoutParams(1, 1));
@@ -793,11 +807,14 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (isFinishing() || isDestroyed() || mirror == null) {
+                mirrorActive = false;
+                if (isFinishing() || isDestroyed()) {
                     return;
                 }
                 try {
-                    mirror.hide();
+                    if (mirror != null) {
+                        mirror.hide();
+                    }
                     if (getWindow() != null) {
                         android.view.View game = getWindow().getDecorView();
                         if (game != null) {
@@ -807,6 +824,8 @@ public class MainActivity extends NativeActivity {
                     }
                 } catch (Throwable t) {
                     android.util.Log.w("rtlauncher", "hideTextMirror failed", t);
+                } finally {
+                    updateOverlayVisibility();
                 }
             }
         });

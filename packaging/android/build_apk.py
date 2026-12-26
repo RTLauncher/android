@@ -45,8 +45,8 @@ LABEL = "RTLauncher"
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
 # Version scheme: v0.1(000 + n), incrementing by +1 each release (v0.1000, v0.1001, ...).
-VERSION_NAME = "0.1001"
-VERSION_CODE = 2
+VERSION_NAME = "0.1002"
+VERSION_CODE = 3
 MIN_SDK = 26  # AAudio (cpal)
 TARGET_SDK = 35
 PLATFORM = 36
