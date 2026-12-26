@@ -68,9 +68,9 @@ public final class LauncherActivity extends Activity {
                 }
             }, "app-restart").start();
         } else if (file != null) {
-                final AlertDialog copying = Md2Dialog.showLight(
+                final AlertDialog copying = Md2Dialog.showDark(
                         this,
-                        Md2Dialog.light(this)
+                        Md2Dialog.dark(this)
                                 .setMessage("Importing file...")
                                 .setCancelable(false)
                                 .create());

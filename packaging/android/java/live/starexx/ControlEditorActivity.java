@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -74,9 +75,10 @@ public final class ControlEditorActivity extends Activity {
     private static final String PREF_ACTIVE_MAP = "active_controlmap";
     private static final int BG_BACKDROP = 0x99333333; // #333 at 60% opacity over Game screen
     private static final String DEFAULT_JSON_URL = "https://raw.githubusercontent.com/RTLauncher/android/main/controls/default.json";
-    private static final int PANEL_BG = 0xFF333333;    // solid #333, no transparency
-    private static final int PANEL_BORDER = 0xFF3A3A3A;
-    private static final int ACCENT = 0xFF64B5F6;
+    private static final int PANEL_BG = 0xFF111111;    // solid #111, no transparency
+    private static final int PANEL_BORDER = 0xFF2A2A2A;
+    private static final int ACCENT = 0xFFF0323E;
+    private static final int ACCENT_TRACK = 0x80F0323E;
     private static final int DEFAULT_BTN_COLOR = 0x99000000; // black at 60% opacity
     private static final int DEFAULT_STROKE_COLOR = 0xFFFFFFFF;
 
@@ -604,40 +606,112 @@ public final class ControlEditorActivity extends Activity {
 
     private boolean drawerOnRight = true;
 
+    private static final String CONTROLS_API_URL = "https://api.github.com/repos/RTLauncher/android/contents/controls";
+
+    private static boolean isSafeJsonName(String name) {
+        return name != null
+                && !name.isEmpty()
+                && name.toLowerCase(Locale.ROOT).endsWith(".json")
+                && !name.contains("/")
+                && !name.contains("\\")
+                && !name.contains("..");
+    }
+
+    private static byte[] downloadBytes(String urlStr, boolean githubApi) throws Exception {
+        java.net.URL url = new java.net.URL(urlStr);
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "RTLauncher");
+        if (githubApi) {
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+        }
+        try {
+            if (conn.getResponseCode() != 200) {
+                return null;
+            }
+            return readAll(conn.getInputStream());
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static boolean isValidControlJson(byte[] data) {
+        if (data == null || data.length == 0) {
+            return false;
+        }
+        try {
+            String body = new String(data, StandardCharsets.UTF_8);
+            JSONObject check = new JSONObject(body);
+            return check.has("b") || check.has("j");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     static void fetchDefaultAsync(final Context ctx, final boolean switchActive, final Runnable onDone) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    java.net.URL url = new java.net.URL(DEFAULT_JSON_URL);
-                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(5000);
-                    conn.setReadTimeout(5000);
-                    conn.setInstanceFollowRedirects(true);
-                    if (conn.getResponseCode() != 200) {
-                        conn.disconnect();
-                        return;
-                    }
-                    byte[] data = readAll(conn.getInputStream());
-                    conn.disconnect();
-                    String body = new String(data, StandardCharsets.UTF_8);
-                    JSONObject check = new JSONObject(body);
-                    if (!check.has("b") && !check.has("j")) {
-                        return;
-                    }
                     String shared = null;
                     try { shared = MainActivity.sharedFolder(ctx); } catch (Throwable ignored) {}
                     File base = shared != null ? new File(shared) : ctx.getFilesDir();
                     File dir = new File(base, "config/controls");
                     if (!dir.exists()) dir.mkdirs();
-                    File target = new File(dir, "default.json");
-                    FileOutputStream fos = new FileOutputStream(target);
-                    fos.write(data);
-                    fos.close();
+
+                    String preferred = null;
+                    int savedCount = 0;
+                    try {
+                        byte[] listingBytes = downloadBytes(CONTROLS_API_URL, true);
+                        if (listingBytes != null) {
+                            JSONArray items = new JSONArray(new String(listingBytes, StandardCharsets.UTF_8));
+                            for (int i = 0; i < items.length(); i++) {
+                                JSONObject item = items.optJSONObject(i);
+                                if (item == null || !"file".equals(item.optString("type"))) {
+                                    continue;
+                                }
+                                String name = item.optString("name");
+                                String dlUrl = item.optString("download_url");
+                                if (!isSafeJsonName(name) || dlUrl == null || !dlUrl.startsWith("https://")) {
+                                    continue;
+                                }
+                                byte[] data = downloadBytes(dlUrl, false);
+                                if (!isValidControlJson(data)) {
+                                    continue;
+                                }
+                                File target = new File(dir, name);
+                                FileOutputStream fos = new FileOutputStream(target);
+                                fos.write(data);
+                                fos.close();
+                                savedCount++;
+                                if ("default.json".equalsIgnoreCase(name)) {
+                                    preferred = name;
+                                } else if (preferred == null) {
+                                    preferred = name;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+
+                    if (savedCount == 0) {
+                        byte[] data = downloadBytes(DEFAULT_JSON_URL, false);
+                        if (!isValidControlJson(data)) {
+                            return;
+                        }
+                        File target = new File(dir, "default.json");
+                        FileOutputStream fos = new FileOutputStream(target);
+                        fos.write(data);
+                        fos.close();
+                        preferred = "default.json";
+                    }
+
                     File active = new File(dir, "active.txt");
-                    if (switchActive || !active.isFile()) {
+                    if (preferred != null && (switchActive || !active.isFile())) {
                         FileOutputStream af = new FileOutputStream(active);
-                        af.write("default.json".getBytes(StandardCharsets.UTF_8));
+                        af.write(preferred.getBytes(StandardCharsets.UTF_8));
                         af.close();
                     }
                     if (onDone != null && ctx instanceof Activity) {
@@ -836,18 +910,29 @@ public final class ControlEditorActivity extends Activity {
                 showSaveDialog();
             }
         });
-        addDrawerRow(list, "Fetch default", new View.OnClickListener() {
+        addDrawerRow(list, "Fetch controls", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Toast.makeText(ControlEditorActivity.this, "Fetching default.json…", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ControlEditorActivity.this, "Fetching controls…", Toast.LENGTH_SHORT).show();
                 fetchDefaultAsync(ControlEditorActivity.this, true, new Runnable() {
                     @Override
                     public void run() {
-                        activeName = "default";
-                        loadControlMap(controlsFile("default"), true);
+                        String chosen = "default.json";
+                        try {
+                            File active = new File(controlsDir(), "active.txt");
+                            if (active.isFile()) {
+                                String raw = new String(readAll(new FileInputStream(active)), StandardCharsets.UTF_8).trim();
+                                if (isSafeJsonName(raw)) {
+                                    chosen = raw;
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        activeName = stripJsonExt(chosen);
+                        loadControlMap(new File(controlsDir(), chosen), true);
                         closeSidebars();
                         canvas.invalidate();
-                        Toast.makeText(ControlEditorActivity.this, "Default controls updated", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(ControlEditorActivity.this, "Controls updated", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -1347,6 +1432,7 @@ public final class ControlEditorActivity extends Activity {
             rb.setText(key);
             rb.setTypeface(noto);
             rb.setTextColor(Color.WHITE);
+            rb.setButtonTintList(accentStates(0xFFBBBBBB));
             rb.setSoundEffectsEnabled(false);
             String cur = b.map[idx] == null ? "" : b.map[idx];
             if (cur.startsWith("KEY_")) cur = cur.substring(4);
@@ -1415,7 +1501,15 @@ public final class ControlEditorActivity extends Activity {
                 }
             }
         }
-        Collections.sort(names);
+        Collections.sort(names, new java.util.Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                boolean aDef = "default.json".equalsIgnoreCase(a);
+                boolean bDef = "default.json".equalsIgnoreCase(b);
+                if (aDef != bDef) return aDef ? -1 : 1;
+                return a.compareToIgnoreCase(b);
+            }
+        });
         if (names.isEmpty()) {
             names.add("default.json");
         }
@@ -1447,7 +1541,7 @@ public final class ControlEditorActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(12), dp(20), dp(4));
-        final EditText input = makeBottomOutlinedEdit("./" + activeName, InputType.TYPE_CLASS_TEXT);
+        final EditText input = makeBottomOutlinedEdit(activeName, InputType.TYPE_CLASS_TEXT);
         box.addView(input);
         silence(box);
         AlertDialog dialog = Md2Dialog.dark(this)
@@ -1543,6 +1637,15 @@ public final class ControlEditorActivity extends Activity {
         return et;
     }
 
+    private static ColorStateList accentStates(int uncheckedColor) {
+        return new ColorStateList(
+                new int[][] {
+                    new int[] { android.R.attr.state_checked },
+                    new int[] {}
+                },
+                new int[] { ACCENT, uncheckedColor });
+    }
+
     private LinearLayout makeSwitchRow(String label, boolean checked, CompoundButton.OnCheckedChangeListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1555,6 +1658,13 @@ public final class ControlEditorActivity extends Activity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         Switch sw = new Switch(this);
         sw.setChecked(checked);
+        sw.setThumbTintList(accentStates(0xFFBDBDBD));
+        sw.setTrackTintList(new ColorStateList(
+                new int[][] {
+                    new int[] { android.R.attr.state_checked },
+                    new int[] {}
+                },
+                new int[] { ACCENT_TRACK, 0x55FFFFFF }));
         sw.setSoundEffectsEnabled(false);
         sw.setOnCheckedChangeListener(listener);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1605,6 +1715,9 @@ public final class ControlEditorActivity extends Activity {
         SeekBar bar = new SeekBar(this);
         bar.setMax(100);
         bar.setProgress(Math.max(0, Math.min(100, initial)));
+        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x55FFFFFF));
         bar.setSoundEffectsEnabled(false);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -1626,6 +1739,7 @@ public final class ControlEditorActivity extends Activity {
         cb.setTypeface(noto);
         cb.setTextColor(Color.WHITE);
         cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        cb.setButtonTintList(accentStates(0xFFBBBBBB));
         cb.setChecked(checked);
         cb.setSoundEffectsEnabled(false);
         cb.setOnCheckedChangeListener(listener);

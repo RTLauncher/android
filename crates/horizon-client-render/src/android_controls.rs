@@ -3003,10 +3003,10 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
         for input in [InputMode::Touch, InputMode::Pad, InputMode::KeyboardMouse] {
             assert_eq!(restored.input_selection.resolve(input), InputMode::Touch);
-            assert_eq!(InputSelection::Auto.resolve(input), input);
+            assert_eq!(InputSelection::Auto.resolve(input), InputMode::Touch);
         }
         let old: Settings = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.input_selection.resolve(InputMode::Pad), InputMode::Pad);
+        assert_eq!(old.input_selection.resolve(InputMode::Pad), InputMode::Touch);
     }
     #[test]
     fn old_profiles_keep_custom_layouts_and_new_preferences_have_safe_defaults() {

@@ -50,7 +50,7 @@ final class Md2Dialog {
     }
 
     static AlertDialog showDark(Activity activity, AlertDialog dialog) {
-        return showStyled(activity, dialog, DARK_SURFACE, DARK_BORDER, DARK_TITLE, DARK_BODY, true);
+        return showStyled(activity, dialog, DARK_SURFACE, DARK_BORDER, DARK_TITLE, DARK_BODY, false);
     }
 
     private static AlertDialog showStyled(

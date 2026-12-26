@@ -441,8 +441,8 @@ impl Placement {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InputSelection {
-    #[default]
     Auto,
+    #[default]
     Touch,
     KeyboardMouse,
     Controller,
@@ -450,30 +450,23 @@ pub enum InputSelection {
 impl InputSelection {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
-            Self::Touch => "Touch",
+            Self::Auto | Self::Touch => "Touch",
             Self::KeyboardMouse => "Keyboard & Mouse",
             Self::Controller => "Controller",
         }
     }
     pub fn cycle(&mut self, back: bool) {
-        let modes = [
-            Self::Auto,
-            Self::Touch,
-            Self::KeyboardMouse,
-            Self::Controller,
-        ];
+        let modes = [Self::Touch, Self::KeyboardMouse, Self::Controller];
         let i = modes.iter().position(|m| m == self).unwrap_or(0);
-        *self = modes[(i + if back { 3 } else { 1 }) % modes.len()];
+        *self = modes[(i + if back { modes.len() - 1 } else { 1 }) % modes.len()];
     }
     pub fn resolve(
         self,
-        automatic: horizon_client_input::input_mode::InputMode,
+        _automatic: horizon_client_input::input_mode::InputMode,
     ) -> horizon_client_input::input_mode::InputMode {
         use horizon_client_input::input_mode::InputMode;
         match self {
-            Self::Auto => automatic,
-            Self::Touch => InputMode::Touch,
+            Self::Auto | Self::Touch => InputMode::Touch,
             Self::KeyboardMouse => InputMode::KeyboardMouse,
             Self::Controller => InputMode::Pad,
         }
@@ -482,7 +475,7 @@ impl InputSelection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Input display policy; Auto follows the last device used.
+    /// Input display policy; defaults to Touch with no automatic device switching.
     pub input_selection: InputSelection,
     pub mode: Mode,
     pub split_controls: bool,
@@ -540,7 +533,7 @@ pub struct Settings {
     pub vibrate: bool,
     #[serde(default)]
     pub ui_vibrate: bool,
-    #[serde(default = "default_feedback_enabled")]
+    #[serde(default)]
     pub show_control_hub: bool,
     /// The controls and the chat keep out of the camera cutout's strip (#166).
     #[serde(default = "default_true")]
@@ -661,7 +654,7 @@ impl Default for Settings {
             row[Control::Attack as usize].passthrough = true;
         }
         Self {
-            input_selection: InputSelection::Auto,
+            input_selection: InputSelection::Touch,
             mode: Mode::Crosshair,
             split_controls: false,
             contextual_interact: false,
@@ -2143,7 +2136,7 @@ mod tests {
         settings.sanitize();
         assert!(!settings.ui_vibrate);
         assert!(!settings.vibrate);
-        assert!(settings.show_control_hub);
+        assert!(!settings.show_control_hub);
         assert_eq!(settings.floating_menu_pos, [0.44, 0.05]);
         settings.ui_vibrate = true;
         settings.show_control_hub = false;

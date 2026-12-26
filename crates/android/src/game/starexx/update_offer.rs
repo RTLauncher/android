@@ -11,23 +11,27 @@ use super::Game;
 use horizon_client::{
     hud::HudBatch,
     starexx_releases::{self as releases, Update as Release},
-    ui_theme::{Face, Ui, color},
 };
 use sha2::{Digest, Sha256};
-use std::cell::Cell;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use winit::event::{Touch, TouchPhase};
+use winit::event::Touch;
 
 /// How long Tomorrow keeps the prompt away.
 const LATER: Duration = Duration::from_secs(24 * 60 * 60);
 const ALERT_UPDATE_ASK: i32 = 10;
 const ALERT_UPDATE_INSTALL: i32 = 11;
 const ALERT_UPDATE_FAILED: i32 = 12;
-const UPDATE_ALERT_IDS: [i32; 3] = [ALERT_UPDATE_ASK, ALERT_UPDATE_INSTALL, ALERT_UPDATE_FAILED];
+const ALERT_UPDATE_DOWNLOADING: i32 = 13;
+const UPDATE_ALERT_IDS: [i32; 4] = [
+    ALERT_UPDATE_ASK,
+    ALERT_UPDATE_DOWNLOADING,
+    ALERT_UPDATE_INSTALL,
+    ALERT_UPDATE_FAILED,
+];
 
 #[derive(Clone, PartialEq)]
 enum Stage {
@@ -54,8 +58,6 @@ pub(super) struct UpdateOffer {
     stage: Option<Stage>,
     shared: Arc<Mutex<Shared>>,
     cancel: Arc<AtomicBool>,
-    /// The buttons as last drawn (UI units), at most three.
-    buttons: Cell<[Option<[f32; 4]>; 3]>,
     shown_alert: Option<(i32, String)>,
 }
 
@@ -167,11 +169,6 @@ fn download(
     Ok(release.name.clone())
 }
 
-/// The UI's scale for a window of `w` x `h` pixels (as `Ui::new`).
-fn density(w: f32, h: f32) -> f32 {
-    (w / 1040.0).min(h / 700.0).clamp(1.0, 4.0)
-}
-
 impl Game<'_> {
     /// Once at start (the check, in the background), then the download while it runs.
     pub(super) fn poll_update_offer(&mut self) {
@@ -251,6 +248,7 @@ impl Game<'_> {
             self.update_offer.shown_alert = None;
             let stage = match id {
                 ALERT_UPDATE_ASK => Stage::Ask,
+                ALERT_UPDATE_DOWNLOADING => Stage::Downloading,
                 ALERT_UPDATE_INSTALL => Stage::Installing,
                 ALERT_UPDATE_FAILED => Stage::Failed(String::new()),
                 _ => continue,
@@ -270,6 +268,25 @@ impl Game<'_> {
                 "Tomorrow",
                 "No",
             )),
+            (Some(Stage::Downloading), Some(release)) => {
+                let (done, total) = {
+                    let shared = self
+                        .update_offer
+                        .shared
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    (shared.done, shared.total.max(release.size))
+                };
+                let message = format!("{} of {} MB", done / 1_000_000, total / 1_000_000);
+                Some((
+                    ALERT_UPDATE_DOWNLOADING,
+                    format!("Downloading RTLauncher {}", release.version),
+                    message,
+                    "",
+                    "",
+                    "Cancel",
+                ))
+            }
             (Some(Stage::Installing), Some(release)) => Some((
                 ALERT_UPDATE_INSTALL,
                 format!("Install RTLauncher {}", release.version),
@@ -322,180 +339,12 @@ impl Game<'_> {
             .clone()
     }
 
-    /// A card in the middle of the title screen, the rest dimmed, as the folder's offer.
-    pub(super) fn draw_update_offer(&self, batch: &mut HudBatch) {
-        let Some(stage) = self.update_offer_shown() else {
-            return;
-        };
-        if stage != Stage::Downloading {
-            self.update_offer.buttons.set([None; 3]);
-            return;
-        }
-        let Some(release) = self.release() else {
-            return;
-        };
-        let mb = |bytes: u64| format!("{:.0}", bytes as f64 / 1_000_000.0);
-        let (done, total) = {
-            let shared = self
-                .update_offer
-                .shared
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            (shared.done, shared.total.max(release.size))
-        };
-        let version = &release.version;
-        let (title, body, buttons): (String, String, &[&str]) = match &stage {
-            Stage::Ask => (
-                format!("RTLauncher {version} is out"),
-                format!(
-                    "Update now? Download size: {:.1} MB. Android installs it over this app and \
-                     keeps your worlds and settings.",
-                    release.size as f64 / 1_000_000.0
-                ),
-                &["Update", "Tomorrow", "No"],
-            ),
-            Stage::Downloading => (
-                format!("Downloading RTLauncher {version}"),
-                format!("{} of {} MB", mb(done), mb(total)),
-                &["Cancel"],
-            ),
-            Stage::Installing => (
-                format!("Install RTLauncher {version}"),
-                "Android asks to install the update. Allow installs from this app if prompted, \
-                 then reopen RTLauncher."
-                    .into(),
-                &["Install", "Later"],
-            ),
-            Stage::Failed(e) => (
-                "Update download error".into(),
-                e.clone(),
-                &["Try again", "Later"],
-            ),
-        };
-        let mut ui = Ui::new(&self.gui.atlas, batch, (-1.0, -1.0));
-        let (w, h) = (ui.w, ui.h);
-        ui.fill(0.0, 0.0, w, h, color::with_alpha(color::bg(), 0.72));
-        let card_w = (w - 48.0).min(470.0);
-        let pad = 22.0;
-        let mut lines = Vec::new();
-        let mut line = String::new();
-        for word in body.split(' ') {
-            let next = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if !line.is_empty() && ui.measure(Face::Regular, 14.0, &next) > card_w - 2.0 * pad {
-                lines.push(std::mem::replace(&mut line, word.to_owned()));
-            } else {
-                line = next;
-            }
-        }
-        lines.push(line);
-        let bar = stage == Stage::Downloading;
-        let button_h = 40.0;
-        let card_h = pad
-            + 26.0
-            + 12.0
-            + lines.len() as f32 * 21.0
-            + if bar { 22.0 } else { 0.0 }
-            + 22.0
-            + button_h
-            + pad;
-        let (x, y) = ((w - card_w) / 2.0, ((h - card_h) / 2.0).max(8.0));
-        let white_card = color::hex(0xFFFFFF, 255);
-        let card_border = color::hex(0xD4D4D8, 255);
-        let black_text = color::hex(0x000000, 255);
-        let body_text = color::hex(0x18181B, 255);
-        ui.rounded(x, y, card_w, card_h, 14.0, white_card);
-        ui.border(x, y, card_w, card_h, 14.0, card_border);
-        ui.text(
-            Face::Semibold,
-            18.0,
-            x + pad,
-            y + pad,
-            black_text,
-            &title,
-        );
-        let mut ty = y + pad + 26.0 + 12.0;
-        for line in &lines {
-            ui.text(Face::Regular, 14.0, x + pad, ty, body_text, line);
-            ty += 21.0;
-        }
-        if bar {
-            let bw = card_w - 2.0 * pad;
-            let f = if total > 0 {
-                (done as f32 / total as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            ui.rounded(x + pad, ty + 6.0, bw, 8.0, 4.0, color::hex(0xE4E4E7, 255));
-            ui.rounded(
-                x + pad,
-                ty + 6.0,
-                (bw * f).max(8.0),
-                8.0,
-                4.0,
-                color::hex(0x111111, 255),
-            );
-        }
-        // The first button is the primary one, on the right; the others to its left.
-        let by = y + card_h - pad - button_h;
-        let gap = 12.0;
-        let n = buttons.len() as f32;
-        let bw = (card_w - 2.0 * pad - gap * (n - 1.0)) / n;
-        let mut drawn = [None; 3];
-        for (i, text) in buttons.iter().enumerate() {
-            let bx = x + card_w - pad - bw - i as f32 * (bw + gap);
-            let rect = [bx, by, bw, button_h];
-            let (fill, ink) = if i == 0 && buttons.len() > 1 {
-                (color::hex(0x111111, 255), color::hex(0xFFFFFF, 255))
-            } else {
-                (color::hex(0xE4E4E7, 255), black_text)
-            };
-            ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, fill);
-            ui.text_centered(
-                Face::Semibold,
-                15.0,
-                rect[0] + rect[2] / 2.0,
-                rect[1] + (rect[3] - 15.0) / 2.0 - 2.0,
-                ink,
-                text,
-            );
-            drawn[i] = Some(rect);
-        }
-        ui.finish();
-        self.update_offer.buttons.set(drawn);
-    }
+    /// Update prompts and download progress use native dark MD2 AlertDialogs exclusively.
+    pub(super) fn draw_update_offer(&self, _batch: &mut HudBatch) {}
 
-    /// While the card shows it takes every touch; a lifted finger on a button acts.
-    pub(super) fn update_offer_touch(&mut self, touch: &Touch) -> bool {
-        let Some(stage) = self.update_offer_shown() else {
-            return false;
-        };
-        if stage != Stage::Downloading {
-            return false;
-        }
-        if touch.phase != TouchPhase::Ended {
-            return true;
-        }
-        let [w, h] = self.touch_size();
-        let d = density(w as f32, h as f32);
-        let p = [touch.location.x as f32 / d, touch.location.y as f32 / d];
-        let inside = |r: [f32; 4]| {
-            p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
-        };
-        let Some(button) = self
-            .update_offer
-            .buttons
-            .get()
-            .iter()
-            .position(|r| r.is_some_and(inside))
-        else {
-            return true;
-        };
-        self.update_offer_action(stage, button as i32);
-        true
+    /// Native dark MD2 AlertDialogs handle all touches directly.
+    pub(super) fn update_offer_touch(&mut self, _touch: &Touch) -> bool {
+        false
     }
 
     fn update_offer_action(&mut self, stage: Stage, button: i32) {

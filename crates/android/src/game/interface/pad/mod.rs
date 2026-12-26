@@ -401,8 +401,17 @@ impl Game<'_> {
             focused: self.focused,
             osk: self.pad_keyboard_captures(),
             dialog: self.dialog_open() || self.code_of_conduct.is_some(),
-            enabled: self.settings.controller.enabled,
+            enabled: self.pad_controller_enabled(),
         }
+    }
+
+    fn pad_controller_enabled(&self) -> bool {
+        #[cfg(target_os = "android")]
+        let selected = self.settings.touch.input_selection
+            == horizon_client::android_controls::layout::InputSelection::Controller;
+        #[cfg(not(target_os = "android"))]
+        let selected = true;
+        self.settings.controller.enabled && selected
     }
 
     /// Once per loop iteration: read the pads and act on button changes.
@@ -416,8 +425,10 @@ impl Game<'_> {
             self.pad_cancel_inputs(event_loop);
         }
         self.pad.context = Some(context);
-        // Off leaves the controllers out; the touch controls play through the pad all the same.
-        let enabled = self.settings.controller.enabled;
+        // Off leaves the controllers out; on Android, hardware controllers only poll when
+        // explicitly selected so Touch mode never auto-switches. The touch controls play through
+        // `self.pad.touch` all the same.
+        let enabled = self.pad_controller_enabled();
         let hardware = if enabled {
             match self.pad.feed {
                 // A scripted run leaves the person's pad at rest and unread, as the window drops
@@ -435,6 +446,7 @@ impl Game<'_> {
                 .radial_look
                 .observe(None, std::time::Instant::now());
             self.pad.in_use = false;
+            self.ui.options.pad_driving = false;
             PadState::default()
         };
         // A Nintendo pad going by its letters is read that way: its own, or the one
@@ -495,7 +507,7 @@ impl Game<'_> {
         for button in std::mem::take(&mut self.pad.taps) {
             self.pad.injected.set(button, false);
         }
-        if activity && self.pad_focused() {
+        if activity && self.pad_focused() && enabled {
             self.last_input = Instant::now();
             self.input_used(InputMode::Pad);
             self.pad.in_use = self.input_mode == InputMode::Pad;

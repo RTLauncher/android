@@ -72,14 +72,18 @@ impl Game<'_> {
         if crate::android::pointer_capture_lost() && self.captured {
             self.capture(false);
         }
-        if crate::android::keyboard_used() {
+        let kb_mouse_selected = self.settings.touch.input_selection
+            == horizon_client::android_controls::layout::InputSelection::KeyboardMouse;
+        if crate::android::keyboard_used() && kb_mouse_selected {
             self.input_used(InputMode::KeyboardMouse);
         }
         let events = crate::android::take_mouse_events();
         if events.is_empty() {
             return;
         }
-        self.input_used(InputMode::KeyboardMouse);
+        if kb_mouse_selected {
+            self.input_used(InputMode::KeyboardMouse);
+        }
         let Some(id) = self.window.as_ref().map(|w| w.id()) else {
             return;
         };

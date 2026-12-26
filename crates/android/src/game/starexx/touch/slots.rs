@@ -100,7 +100,6 @@ impl Game<'_> {
     fn slot_touch_at(&mut self, p: PhysicalPosition<f64>) -> (Option<usize>, bool) {
         let batch = self.touch_gui_batch();
         let gui = self.interface_point([p.x as f32, p.y as f32], batch.scale);
-        self.cursor = gui;
         if self.touch.slots.spread.is_none() {
             self.bedrock_side(gui.0, batch.width);
         }
@@ -615,7 +614,16 @@ impl Game<'_> {
             half,
             at: Instant::now(),
         });
-        self.touch_unhover(event_loop, id, device);
+        let position = self.touch_slot_center(slot);
+        self.handle_window_event(
+            event_loop,
+            id,
+            WindowEvent::CursorMoved {
+                device_id: device,
+                position,
+            },
+            InputOrigin::User,
+        );
     }
 
     /// Lets go of the pick.
@@ -804,14 +812,19 @@ impl Game<'_> {
             return;
         };
         let (x, y) = self.touch_slot_gui(p.slot, batch);
-        self.cursor = (x + 8.0, y + 8.0);
         let atlas = &self.gui.atlas;
         if p.half {
             batch.fill(atlas, x + 1.0, y + 1.0, 14.0, 2.0, rgba(60, 60, 60, 255));
             batch.fill(atlas, x + 1.0, y + 1.0, 7.0, 2.0, rgba(85, 255, 85, 255));
         }
-        let lines = self.stack_tooltip(&stack);
-        self.draw_tooltip_lines(batch, &lines, x + 8.0, y + 8.0);
+        // Keep `self.cursor` untouched during draw so the slot highlight and tooltip never
+        // oscillate across frames or stack a duplicate tooltip over the inventory's own.
+        let already_hovered =
+            (self.cursor.0 - (x + 8.0)).abs() <= 8.0 && (self.cursor.1 - (y + 8.0)).abs() <= 8.0;
+        if !already_hovered {
+            let lines = self.stack_tooltip(&stack);
+            self.draw_tooltip_lines(batch, &lines, x + 8.0, y + 8.0);
+        }
     }
 
     /// Tooltip lines wrapped to `width` GUI pixels (left whole when that is too narrow to read).

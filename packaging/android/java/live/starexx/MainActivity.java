@@ -887,7 +887,7 @@ public class MainActivity extends NativeActivity {
         if (missing.isEmpty()) {
             return;
         }
-        AlertDialog permDialog = Md2Dialog.light(this)
+        AlertDialog permDialog = Md2Dialog.dark(this)
                 .setTitle("A native mod needs a permission")
                 .setMessage(said + "\n\nAndroid asks you next. You can change it later in the "
                         + "app's settings.")
@@ -904,7 +904,7 @@ public class MainActivity extends NativeActivity {
                     }
                 })
                 .create();
-        Md2Dialog.showLight(this, permDialog);
+        Md2Dialog.showDark(this, permDialog);
     }
 
     /**
@@ -928,14 +928,14 @@ public class MainActivity extends NativeActivity {
         address.setHint("https://example.com");
         address.setText(current);
         float dp = getResources().getDisplayMetrics().density;
-        // Clean MD2 light input box matching the dialog surface.
+        // Clean MD2 dark input box matching the dialog surface.
         GradientDrawable box = new GradientDrawable();
-        box.setColor(0xFFF5F5F5);
+        box.setColor(0xFF2A2A2A);
         box.setCornerRadius(6 * dp);
-        box.setStroke(Math.round(dp), 0xFF757575);
+        box.setStroke(Math.round(dp), 0xFF666666);
         address.setBackground(box);
-        address.setTextColor(0xFF1A1A1A);
-        address.setHintTextColor(0xFF757575);
+        address.setTextColor(0xFFF0F0F0);
+        address.setHintTextColor(0xFF9E9E9E);
         address.setTypeface(Md2Dialog.font(this, false));
         address.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp),
                 Math.round(10 * dp));
@@ -957,7 +957,7 @@ public class MainActivity extends NativeActivity {
                 + "access, including your worlds and your signed-in account. Only use a server you "
                 + "run yourself or fully trust. Your native mods are the only files sent to it.");
 
-        AlertDialog buildDialog = Md2Dialog.light(this)
+        AlertDialog buildDialog = Md2Dialog.dark(this)
                 .setTitle("Build server")
                 .setMessage(message)
                 .setView(frame)
@@ -982,7 +982,7 @@ public class MainActivity extends NativeActivity {
                 })
                 .setNegativeButton("Cancel", null)
                 .create();
-        Md2Dialog.showLight(this, buildDialog);
+        Md2Dialog.showDark(this, buildDialog);
     }
 
     /** Mod ids as the player reads them: "voicechat" is Voicechat, two are "A and B". */
@@ -1235,6 +1235,8 @@ public class MainActivity extends NativeActivity {
                     return;
                 }
                 if (activeAlert != null && activeAlert.isShowing() && activeAlertId == id) {
+                    activeAlert.setTitle(title);
+                    activeAlert.setMessage(message);
                     return;
                 }
                 if (activeAlert != null) {
@@ -1244,7 +1246,7 @@ public class MainActivity extends NativeActivity {
                     }
                     activeAlert = null;
                 }
-                AlertDialog.Builder builder = Md2Dialog.light(MainActivity.this)
+                AlertDialog.Builder builder = Md2Dialog.dark(MainActivity.this)
                         .setTitle(title)
                         .setMessage(message)
                         .setCancelable(false);
@@ -1285,7 +1287,7 @@ public class MainActivity extends NativeActivity {
                 activeAlert = dialog;
                 activeAlertId = id;
                 try {
-                    Md2Dialog.showLight(MainActivity.this, dialog);
+                    Md2Dialog.showDark(MainActivity.this, dialog);
                 } catch (RuntimeException e) {
                     activeAlert = null;
                     activeAlertId = 0;
