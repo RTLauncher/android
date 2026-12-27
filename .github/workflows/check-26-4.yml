@@ -1,0 +1,139 @@
+name: check-26-4
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to check (default upgrade/26.4)
+        type: string
+        default: upgrade/26.4
+      wire_base:
+        description: If true, apply minimal Android Cargo.toml + lib.rs wiring and push to ref before checking
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Apply minimal Android wiring (optional)
+        if: inputs.wire_base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.ref }}
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+
+          # 1. crates/horizon-client/Cargo.toml: add Android-only deps (keep upstream wgpu 31.0.1, naga 31.0.1, gameplay crates)
+          ct_path = pathlib.Path("crates/horizon-client/Cargo.toml")
+          ct = ct_path.read_text(encoding="utf-8")
+          old_block = "[target.'cfg(target_os = \"android\")'.dependencies]\nwinit = { version = \"0.30.13\", features = [\"android-native-activity\"] }\n"
+          android_deps = (
+              "[target.'cfg(target_os = \"android\")'.dependencies]\n"
+              "winit = { version = \"0.30.13\", features = [\"android-native-activity\"] }\n"
+              "jni = \"0.21.1\"\n"
+              "starexx-account = { path = \"../starexx-account\" }\n"
+              "horizon-port-pack = { path = \"../horizon-port-pack\" }\n"
+              "url = \"2\"\n"
+              "image = { version = \"0.25\", default-features = false, features = [\"png\", \"jpeg\", \"webp\", \"gif\"] }\n"
+          )
+          if "starexx-account" not in ct and old_block in ct:
+              ct = ct.replace(old_block, android_deps, 1)
+              ct_path.write_text(ct, encoding="utf-8")
+              print("PATCHED crates/horizon-client/Cargo.toml")
+
+          # 2. crates/horizon-client/src/lib.rs: allow unsafe on android & expose android + ha_launcher modules
+          lib_path = pathlib.Path("crates/horizon-client/src/lib.rs")
+          lt = lib_path.read_text(encoding="utf-8")
+          if "#![forbid(unsafe_code)]" in lt:
+              lt = lt.replace(
+                  "#![forbid(unsafe_code)]",
+                  "#![cfg_attr(not(target_os = \"android\"), forbid(unsafe_code))]",
+                  1,
+              )
+          if "pub mod android;" not in lt:
+              lt = lt.replace(
+                  "pub mod entry;",
+                  "#[cfg(target_os = \"android\")]\npub mod android;\n#[cfg(target_os = \"android\")]\npub mod ha_launcher;\npub mod entry;",
+                  1,
+              )
+          lib_path.write_text(lt, encoding="utf-8")
+          print("PATCHED crates/horizon-client/src/lib.rs")
+
+          # 3. crates/horizon-client-render/src/lib.rs: expose android_display and android_controls
+          rlib_path = pathlib.Path("crates/horizon-client-render/src/lib.rs")
+          rt = rlib_path.read_text(encoding="utf-8")
+          additions = []
+          for m in ("pub mod android_controls;", "pub mod android_display;"):
+              if m not in rt:
+                  additions.append(m)
+          if additions:
+              rt = rt.replace(
+                  "pub mod android_gamepad;",
+                  "\n".join(additions) + "\npub mod android_gamepad;",
+                  1,
+              )
+              rlib_path.write_text(rt, encoding="utf-8")
+              print("PATCHED crates/horizon-client-render/src/lib.rs")
+
+          # 4. Keep horizon-client-lib/Cargo.toml aligned with horizon-theme for android_control_theme
+          lib_toml = pathlib.Path("crates/horizon-client-lib/Cargo.toml")
+          lct = lib_toml.read_text(encoding="utf-8")
+          if "horizon-theme" not in lct:
+              lct = lct.replace(
+                  "[dependencies]\n",
+                  "[dependencies]\nhorizon-theme = { path = \"../horizon-theme\" }\n",
+                  1,
+              )
+              lib_toml.write_text(lct, encoding="utf-8")
+              print("PATCHED crates/horizon-client-lib/Cargo.toml")
+          PYEOF
+          git config user.name "realstarexx"
+          git config user.email "231820251+realstarexx@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git add -A
+            git commit -m "Wire Android deps and base modules into horizon-client and render"
+            git push origin "HEAD:refs/heads/${BRANCH}"
+          fi
+
+      - name: Install Android NDK and Rust
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-26-4-check-arm64-v8a
+          save-if: true
+
+      - name: Check horizon-android (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: |
+          set +e
+          cargo ndk -t arm64-v8a --platform 26 check -p horizon-android --message-format=short > check-raw.txt 2>&1
+          RC=$?
+          echo "CARGO_CHECK_RC=$RC" > check-errors.txt
+          grep -E "^(error|.*: error(\[|:))" check-raw.txt | head -n 500 >> check-errors.txt || true
+          echo "=== SUMMARY ===" >> check-errors.txt
+          tail -n 40 check-raw.txt >> check-errors.txt
+          cat check-errors.txt
+          wc -l check-raw.txt check-errors.txt
+          exit 0
+
+      - name: Upload check error report
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-errors-26-4
+          path: |
+            check-errors.txt
+            check-raw.txt
+          retention-days: 14
