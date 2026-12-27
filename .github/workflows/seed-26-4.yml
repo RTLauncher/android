@@ -94,8 +94,7 @@ jobs:
           for doc in ("README.md", "CONTRIBUTING.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
               copy_file(rt / doc, work / doc)
           copy_tree(rt / "AGENTS", work / "AGENTS")
-          copy_file(rt / ".github/workflows/android.yml", work / ".github/workflows/android.yml")
-          copy_file(rt / ".github/workflows/seed-26-4.yml", work / ".github/workflows/seed-26-4.yml")
+          copy_tree(rt / ".github", work / ".github")
 
           # 5. Update crates/horizon-android/Cargo.toml path from ../android/ -> ../horizon-client/
           ha_toml = work / "crates/horizon-android/Cargo.toml"
