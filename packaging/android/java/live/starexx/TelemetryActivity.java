@@ -237,31 +237,33 @@ public final class TelemetryActivity extends Activity {
             }
         };
 
-        // Card 2: Logs & Reports
+        // Card 2: Logs & Reports (2 buttons per row)
         LinearLayout logsCard = card(column);
         sectionLabel(logsCard, "LOGS & REPORTS");
-        Button exportBtn = addRowButton(
-                row(logsCard, 0),
-                R.string.diagnostics_export,
-                true,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View view) {
-                        report(true);
-                    }
-                });
-        exportBtn.setMinimumHeight(dp(44));
-        LinearLayout logRow = row(logsCard, 8);
-        addRowButton(logRow, R.string.diagnostics_view_log, false, new View.OnClickListener() {
+        LinearLayout logRow1 = row(logsCard, 0);
+        addRowButton(logRow1, R.string.diagnostics_export, true, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                report(true);
+            }
+        });
+        addRowButton(logRow1, R.string.diagnostics_share, false, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                share();
+            }
+        });
+        LinearLayout logRow2 = row(logsCard, 8);
+        addRowButton(logRow2, R.string.diagnostics_view_log, false, new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 report(false);
             }
         });
-        addRowButton(logRow, R.string.diagnostics_share, false, new View.OnClickListener() {
+        addRowButton(logRow2, R.string.diagnostics_reset_gpu_driver, false, new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                share();
+                resetGpuDriver();
             }
         });
 
@@ -288,12 +290,6 @@ public final class TelemetryActivity extends Activity {
         showApi(graphicsApi());
 
         LinearLayout bottomRow = row(gfxCard, 10);
-        addRowButton(bottomRow, R.string.diagnostics_reset_gpu_driver, false, new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                resetGpuDriver();
-            }
-        });
         addRowButton(bottomRow, R.string.diagnostics_start, recovery, retry);
 
         scroller.addView(container);

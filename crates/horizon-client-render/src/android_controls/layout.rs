@@ -535,6 +535,8 @@ pub struct Settings {
     pub ui_vibrate: bool,
     #[serde(default)]
     pub show_control_hub: bool,
+    #[serde(default = "default_true")]
+    pub show_mods_button: bool,
     /// The controls and the chat keep out of the camera cutout's strip (#166).
     #[serde(default = "default_true")]
     pub avoid_cutout: bool,
@@ -694,6 +696,7 @@ impl Default for Settings {
             vibrate: true,
             ui_vibrate: false,
             show_control_hub: false,
+            show_mods_button: true,
             avoid_cutout: true,
             button_visibility: [0; 14],
             horizontal_margin: 0.0,
@@ -1403,6 +1406,7 @@ impl Settings {
         let prev_vibrate = self.vibrate;
         let prev_ui_vibrate = self.ui_vibrate;
         let prev_hub = self.show_control_hub;
+        let prev_mods_button = self.show_mods_button;
         let prev_auto_jump = self.auto_jump;
         let prev_global_opacity = self.global_opacity;
         let mut loaded = Self::load_preset(game_home, style, id);
@@ -1427,6 +1431,7 @@ impl Settings {
         loaded.vibrate = prev_vibrate;
         loaded.ui_vibrate = prev_ui_vibrate;
         loaded.show_control_hub = prev_hub;
+        loaded.show_mods_button = prev_mods_button;
         loaded.auto_jump = prev_auto_jump;
         loaded.global_opacity = prev_global_opacity;
         *self = loaded;
@@ -1465,6 +1470,7 @@ impl Settings {
         let prev_vibrate = self.vibrate;
         let prev_ui_vibrate = self.ui_vibrate;
         let prev_hub = self.show_control_hub;
+        let prev_mods_button = self.show_mods_button;
         let prev_auto_jump = self.auto_jump;
         let prev_global_opacity = self.global_opacity;
         let mut loaded = Self::load_preset(game_home, target, &target_preset_id);
@@ -1481,6 +1487,7 @@ impl Settings {
         loaded.vibrate = prev_vibrate;
         loaded.ui_vibrate = prev_ui_vibrate;
         loaded.show_control_hub = prev_hub;
+        loaded.show_mods_button = prev_mods_button;
         loaded.auto_jump = prev_auto_jump;
         loaded.global_opacity = prev_global_opacity;
         *self = loaded;
@@ -1954,6 +1961,7 @@ impl Settings {
             let prev_vibrate = self.vibrate;
             let prev_ui_vibrate = self.ui_vibrate;
             let prev_hub = self.show_control_hub;
+            let prev_mods_button = self.show_mods_button;
             let prev_auto_jump = self.auto_jump;
             let prev_global_opacity = self.global_opacity;
             *self = Self::default_for_style(style);
@@ -1969,6 +1977,7 @@ impl Settings {
             self.vibrate = prev_vibrate;
             self.ui_vibrate = prev_ui_vibrate;
             self.show_control_hub = prev_hub;
+            self.show_mods_button = prev_mods_button;
             self.auto_jump = prev_auto_jump;
             self.global_opacity = prev_global_opacity;
             match style {
@@ -2009,6 +2018,7 @@ impl Settings {
         loaded.vibrate = active.vibrate;
         loaded.ui_vibrate = active.ui_vibrate;
         loaded.show_control_hub = active.show_control_hub;
+        loaded.show_mods_button = active.show_mods_button;
         loaded.auto_jump = active.auto_jump;
         loaded.global_opacity = active.global_opacity;
         match loaded.control_style {

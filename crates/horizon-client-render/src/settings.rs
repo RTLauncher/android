@@ -1011,6 +1011,7 @@ pub enum Opt {
     TouchMouseButton,
     TouchKeyboardButton,
     TouchMoreButton,
+    ShowModsButton,
     TouchOffhand,
     TouchShield,
     TouchButtonScale,

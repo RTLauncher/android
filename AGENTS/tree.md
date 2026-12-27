@@ -16,9 +16,7 @@ Cargo.lock
 Cargo.toml
 GOVERNANCE.md
 LICENSE
-PLAN.md
 README.md
-SYNC.md
 THIRD_PARTY_NOTICES.md
 clippy.toml
 crates/

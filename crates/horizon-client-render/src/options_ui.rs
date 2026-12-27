@@ -284,6 +284,7 @@ impl Opt {
             Opt::TouchMouseButton => "Virtual Mouse Button",
             Opt::TouchKeyboardButton => "Keyboard Button",
             Opt::TouchMoreButton => "Quick Keys",
+            Opt::ShowModsButton => "Mods Button",
             Opt::TouchOffhand => "Swap hands button",
             Opt::TouchShield => "Raise shield with",
             Opt::TouchButtonScale => "Control button size",
@@ -720,6 +721,9 @@ impl Opt {
             }
             Opt::TouchMoreButton => {
                 Some(if s.touch.show_control_hub { "ON" } else { "OFF" }.into())
+            }
+            Opt::ShowModsButton => {
+                Some(if s.touch.show_mods_button { "ON" } else { "OFF" }.into())
             }
             Opt::TouchOffhand => Some(if s.touch.offhand_button { "On" } else { "Off" }.into()),
             Opt::TouchShield => Some(
@@ -1391,6 +1395,7 @@ impl Opt {
             Opt::TouchMouseButton => s.touch.virtual_mouse_enabled ^= true,
             Opt::TouchKeyboardButton => s.touch.keyboard_button ^= true,
             Opt::TouchMoreButton => s.touch.show_control_hub ^= true,
+            Opt::ShowModsButton => s.touch.show_mods_button ^= true,
             Opt::TouchOffhand => s.touch.offhand_button ^= true,
             Opt::TouchShield => s.touch.shield_button ^= true,
             Opt::TouchLeftHand => s.touch.left_handed ^= true,
@@ -2867,69 +2872,10 @@ impl Default for OptionsUi {
         }
     }
 }
-/// The longest line of a Mods page note, in characters: about a button's width.
-const NOTE_CHARS: usize = 52;
-
-/// `text` in lines of at most `max` characters, broken between words.
-fn wrap_words(text: &str, max: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > max {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
-
-/// Android: the Mods page's game with native mods (`ModList::native_game`): its lines, cut to the
-/// list's width, its buttons two to a row, and a gap before the mods.
-fn native_game_rows(s: &Settings) -> Vec<Row> {
-    let Some(game) = &s.mods.native_game else {
-        return Vec::new();
-    };
-    let mut rows = Vec::new();
-    for (text, warning) in &game.lines {
-        for line in wrap_words(text, NOTE_CHARS) {
-            rows.push(if *warning {
-                Row::Warning(line)
-            } else {
-                Row::Note(line)
-            });
-        }
-    }
-    let widget = |(label, act): &(String, crate::mod_list::NativeGameAct), w: f32| {
-        button(
-            0.0,
-            0.0,
-            w,
-            Text::literal(label.clone()),
-            Act::NativeGame(*act),
-        )
-    };
-    for pair in game.buttons.chunks(2) {
-        rows.push(match pair {
-            [a, b] => Row::Buttons(widget(a, 150.0), Some(widget(b, 150.0))),
-            _ => Row::Buttons(widget(&pair[0], 310.0), None),
-        });
-    }
-    rows
-}
-
-/// Starexx's Mods page (`Page::NativeGame`, which the Mods buttons open: a phone has no launcher
-/// to choose the mods): which game runs and its buttons (Android), then every mod's switch. A
-/// native mod is a box ticked when it is chosen for the next build (the buttons' Compile builds
-/// with those); one chosen and not in this game says so beside it, and one in it with settings
-/// has Settings there. Details opens upstream's Mods screen (`Page::Mods`).
+/// Mods page (`Page::NativeGame`): top build/compile banner and buttons are removed, and
+/// native mods are disabled with a hover tooltip explaining RTLauncher does not support them.
 fn native_game_page_rows(s: &Settings) -> Vec<Row> {
-    let mut rows = native_game_rows(s);
+    let mut rows = Vec::new();
     if s.mods.installed.is_empty() {
         rows.push(Row::Header("horizon.mods.empty"));
         return rows;
@@ -2947,49 +2893,22 @@ fn native_game_page_rows(s: &Settings) -> Vec<Row> {
     let mods = s.mods.installed.iter().enumerate().map(|(i, installed)| {
         let on = s.mods.is_on(i);
         let not_built = installed.problem.as_deref() == Some(crate::mod_list::NOT_BUILT);
-        let compiled_here = not_built && installed.native.is_some();
-        let chosen_box = installed.native.is_some() && !installed.id.is_empty();
-        let mut label = if chosen_box {
-            let tick = if on { '\u{2611}' } else { '\u{2610}' };
-            Text::literal(format!("{tick} {}", installed.title))
+        let is_native = installed.native.is_some() || not_built;
+        let mut label = if is_native {
+            Text::literal(installed.title.clone())
         } else {
             Text::literal(format!("{}: ", installed.title)).append(on_off(on))
         };
-        if not_built {
-            if !compiled_here {
-                label = label.append(tr("horizon.mods.not_built"));
+        if !is_native {
+            if installed.problem.is_some() {
+                label = label.append(tr("horizon.mods.stopped"));
+            } else if installed.dev {
+                label = label.append(tr("horizon.mods.dev"));
             }
-        } else if installed.problem.is_some() {
-            label = label.append(tr("horizon.mods.stopped"));
-        } else if installed.dev {
-            label = label.append(tr("horizon.mods.dev"));
         }
-        let dead = installed.dev || installed.id.is_empty();
-        // Beside it: a warning, as Java's, for a native mod chosen and not in this game (nothing
-        // to press: Compile is the page's), Settings for one in it that has settings.
-        let side = if compiled_here {
-            on.then(|| {
-                let warning = Text::literal(format!(
-                    "\u{a7}e\u{26a0} {}",
-                    lang::get("starexx.mods.native.not_compiled")
-                ));
-                inactive(button(0.0, 0.0, 150.0, warning, Act::ModSettings(i)))
-            })
-        } else {
-            (installed.native.as_ref())
-                .is_some_and(|page| !page.settings.is_empty())
-                .then(|| {
-                    let settings = tr("horizon.mods.settings");
-                    button(0.0, 0.0, 150.0, settings, Act::ModSettings(i))
-                })
-        };
-        if let Some(side) = side {
-            let toggle = button(0.0, 0.0, 150.0, label, Act::ToggleMod(i));
-            Row::Buttons(if dead { inactive(toggle) } else { toggle }, Some(side))
-        } else {
-            let widget = button(0.0, 0.0, 310.0, label, Act::ToggleMod(i));
-            Row::Buttons(if dead { inactive(widget) } else { widget }, None)
-        }
+        let dead = is_native || installed.dev || installed.id.is_empty();
+        let widget = button(0.0, 0.0, 310.0, label, Act::ToggleMod(i));
+        Row::Buttons(if dead { inactive(widget) } else { widget }, None)
     });
     rows.extend(mods);
     rows
@@ -3255,6 +3174,12 @@ fn tooltip_text_with(s: &Settings, out: &crate::gfx::EffectiveOutput, wd: &Widge
         Act::Cycle(opt) if !opt.available() => Some(tr("horizon.options.unavailable")),
         Act::PageRow(page, row) => pages::tooltip(*page, *row),
         Act::ToggleMod(i) => match s.mods.installed.get(*i) {
+            Some(installed)
+                if installed.native.is_some()
+                    || installed.problem.as_deref() == Some(crate::mod_list::NOT_BUILT) =>
+            {
+                Some(Text::literal("RTLauncher does not support native mods."))
+            }
             Some(installed) => {
                 let description = match installed.problem.as_deref() {
                     Some(crate::mod_list::NOT_BUILT) => lang::get(crate::mod_list::NOT_BUILT_TIP),
@@ -4512,41 +4437,33 @@ impl OptionsUi {
                         button(
                             0.0,
                             0.0,
-                            310.0,
+                            150.0,
                             tr("starexx.diagnostics.export"),
                             Act::DiagnosticsExport,
                         ),
-                        None,
+                        Some(button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            tr("starexx.diagnostics.open"),
+                            Act::DiagnosticsOpen,
+                        )),
                     ),
                     Row::Buttons(
                         button(
                             0.0,
                             0.0,
-                            310.0,
+                            150.0,
                             tr("starexx.diagnostics.record"),
                             Act::DiagnosticsRecord,
                         ),
-                        None,
-                    ),
-                    Row::Buttons(
-                        button(
+                        Some(button(
                             0.0,
                             0.0,
-                            310.0,
+                            150.0,
                             tr("starexx.diagnostics.gpu"),
                             Act::DiagnosticsGpu,
-                        ),
-                        None,
-                    ),
-                    Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            310.0,
-                            tr("starexx.diagnostics.open"),
-                            Act::DiagnosticsOpen,
-                        ),
-                        None,
+                        )),
                     ),
                 ];
                 rows.extend(self.diagnostics_status.iter().cloned().map(Row::Paragraph));
@@ -4655,18 +4572,29 @@ impl OptionsUi {
             }
             Page::Extras => self.extras_page_rows(s),
             Page::Agent => {
-                let mut rows = vec![Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::AgentControl),
-                    Some(button(
+                let ai_toggle = button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::option_name_value(Text::literal("AI"), on_off(!s.extras.no_ai)),
+                    Act::Extra(crate::extras::Item::NoAi),
+                );
+                let agent_control = self.extra_button(s, crate::extras::Item::AgentControl);
+                let agent_control = if s.extras.no_ai {
+                    inactive(agent_control)
+                } else {
+                    agent_control
+                };
+                let mut rows = vec![Row::Buttons(ai_toggle, Some(agent_control))];
+                rows.push(Row::Buttons(
+                    button(
                         0.0,
                         0.0,
                         150.0,
                         tr("horizon.agent.copy_details"),
                         Act::CopyAgentDetails,
-                    )),
-                )];
-                rows.push(Row::Buttons(
-                    button(
+                    ),
+                    Some(button(
                         0.0,
                         0.0,
                         150.0,
@@ -4676,18 +4604,17 @@ impl OptionsUi {
                             "horizon.agent.record_session"
                         }),
                         Act::ToggleRecording,
-                    ),
-                    Some(button(
+                    )),
+                ));
+                rows.push(Row::Buttons(
+                    button(
                         0.0,
                         0.0,
                         150.0,
                         tr("horizon.agent.export_repro"),
                         Act::ExportRepro,
-                    )),
-                ));
-                rows.push(Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::ReproKeys),
-                    None,
+                    ),
+                    Some(self.extra_button(s, crate::extras::Item::ReproKeys)),
                 ));
                 rows.extend(self.agent_status.iter().cloned().map(Row::Note));
                 rows
@@ -4990,12 +4917,13 @@ impl OptionsUi {
                             0.0,
                             150.0,
                         ),
-                        Some(button(
+                        Some(option_widget_with(
+                            s,
+                            &self.output,
+                            Opt::ShowModsButton,
                             0.0,
                             0.0,
                             150.0,
-                            Text::literal("Customize Controls..."),
-                            Act::TouchLayout,
                         )),
                     ));
                 }
@@ -5134,20 +5062,16 @@ impl OptionsUi {
                 )];
                 rows.extend(pairs(&ACCESSIBILITY_OPTIONS[1..]));
                 if horizon_extras() {
-                    let mut ai_widgets = Vec::new();
-                    let mut no_ai = self.extra_button(s, crate::extras::Item::NoAi);
-                    no_ai.w = 150.0;
-                    ai_widgets.push(no_ai);
-                    if !s.extras.no_ai {
-                        ai_widgets.push(button(
+                    rows.push(Row::Buttons(
+                        button(
                             0.0,
                             0.0,
                             150.0,
                             tr("horizon.pages.open.agent"),
                             Act::Push(Page::Agent),
-                        ));
-                    }
-                    flush_buttons(&mut rows, &mut ai_widgets);
+                        ),
+                        None,
+                    ));
                 }
                 rows
             }
@@ -5448,7 +5372,6 @@ impl OptionsUi {
             if !include {
                 continue;
             }
-            let page_name = lang::get(gfx_page.name());
             let mut page_rows = Vec::new();
             for (group_name, group_rows) in groups {
                 let mut group_widgets = Vec::new();
@@ -5577,14 +5500,12 @@ impl OptionsUi {
                 }
             }
             if !page_rows.is_empty() {
-                rows.push(Row::SectionTitle(page_name));
                 rows.extend(page_rows);
             }
         }
         if mode == 0 && horizon_extras() {
             let added = Self::horizon_setting_pages();
             if !added.is_empty() {
-                rows.push(Row::SectionTitle("More".into()));
                 let mut extra_widgets = Vec::new();
                 for (page, title) in added {
                     extra_widgets.push(button(
@@ -5688,10 +5609,8 @@ impl OptionsUi {
                 ));
             }
         }
-        rows.push(Row::SectionTitle(lang::get("Built-in Settings")));
         flush_buttons(&mut rows, &mut built_in);
 
-        rows.push(Row::SectionTitle(lang::get("Installed Packs")));
         if s.shader_packs.is_empty() {
             rows.push(Row::Note(lang::get("No shader packs found.")));
         } else {
@@ -6012,7 +5931,6 @@ impl OptionsUi {
             return rows;
         };
         if pack.kind == Kind::Horizon {
-            rows.push(Row::SectionTitle(pack.title.clone()));
             let count = pack.options.len().min(pack.values.len());
             if count == 0 {
                 rows.push(Row::Note(lang::get("This pack has no options.")));
@@ -6074,12 +5992,10 @@ impl OptionsUi {
             .as_ref()
             .filter(|o| o.pack == s.horizon.shader_pack)
         else {
-            rows.push(Row::SectionTitle(pack.title.clone()));
             rows.push(Row::Note(lang::get("Loading shader options...")));
             return rows;
         };
         let keys: Vec<&String> = o.options.keys().collect();
-        rows.push(Row::SectionTitle(o.title().strip_legacy().plain()));
         if !o.screen().is_empty() {
             let sub = o.screen_label(o.screen()).strip_legacy().plain();
             let sub = sub.strip_suffix("...").unwrap_or(&sub).to_owned();
@@ -6324,7 +6240,7 @@ impl OptionsUi {
     fn refresh_shader_profiles(&mut self, s: &Settings) {
         self.shader.screen.refresh_profiles(s);
     }
-    /// A main section title of a list (`Row::SectionTitle`), bold yellow at `y`.
+    /// A main section title of a list (`Row::SectionTitle`), styled as vanilla white at `y`.
     fn section_title_row(&self, out: &mut Vec<Widget>, label: Text, y: &mut f32, w: f32, top: f32) {
         let padding = if *y + self.scroll <= top + 2.0 {
             0.0
@@ -6343,7 +6259,7 @@ impl OptionsUi {
             h: 9.0,
             kind: WKind::Text {
                 text: label,
-                color: rgba(255, 255, 85, 255),
+                color: u32::MAX,
                 centered: true,
             },
             list: false,
@@ -6910,6 +6826,12 @@ impl OptionsUi {
                             events.push(Event::Changed);
                         }
                         Act::ToggleMod(i) => {
+                            if s.mods.installed.get(*i).is_some_and(|m| {
+                                m.native.is_some()
+                                    || m.problem.as_deref() == Some(crate::mod_list::NOT_BUILT)
+                            }) {
+                                return events;
+                            }
                             s.mods.toggle(*i);
                             events.push(Event::Changed);
                             events.push(Event::ModToggled(*i));
