@@ -206,6 +206,26 @@ fn tile(batch: &mut HudBatch, r: Rect, size: [f32; 2], src: [f32; 4], dst: [f32;
         y += sh;
     }
 }
+/// A GUI sprite drawn at a size as vanilla's `blitSprite` does: nine-sliced when its `.mcmeta`
+/// says so (the buttons), stretched otherwise (an icon).
+pub fn sprite_sized(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    sprite: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: u32,
+) {
+    let sliced = scaling_metadata(sprite).is_some()
+        || sprite.starts_with("gui/sprites/widget/");
+    if sliced {
+        nine_slice(batch, atlas, sprite, x, y, w, h, color);
+    } else if let Some(r) = atlas.sprites.get(sprite).copied() {
+        batch.rect_uv(x, y, w, h, r, color);
+    }
+}
 /// `GuiGraphicsExtractor.blitNineSlicedSprite`: the corners at their size,
 /// the edges and centre tiled (or stretched with `stretch_inner`), all in
 /// the sprite's `gui.scaling` units, so a high-resolution pack's sprite draws

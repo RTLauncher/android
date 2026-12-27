@@ -97,16 +97,138 @@ pub fn game_home() -> PathBuf {
     }
     match std::env::var_os("HORIZON_HOME").filter(|h| !h.is_empty()) {
         Some(h) => PathBuf::from(h),
-        None => data_dir().join("horizon"),
+        None => data_dir().join(".minecraft"),
     }
 }
 
-/// `logs/` and `crash-reports/` of a game folder.
+/// What the game keeps apart from the player's folder: `HORIZON_PRIVATE`, else the game folder.
+pub fn private_home() -> PathBuf {
+    match std::env::var_os("HORIZON_PRIVATE").filter(|h| !h.is_empty()) {
+        Some(h) => PathBuf::from(h),
+        None => game_home(),
+    }
+}
+
+/// Derived caches (`.horizon-cache`): in the folder the game runs in, or in `HORIZON_PRIVATE`.
+pub fn cache_dir() -> PathBuf {
+    match std::env::var_os("HORIZON_PRIVATE").filter(|h| !h.is_empty()) {
+        Some(h) => PathBuf::from(h).join(".horizon-cache"),
+        None => std::env::current_dir()
+            .unwrap_or_default()
+            .join(".horizon-cache"),
+    }
+}
+
+static INTERNAL_EXEC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_internal_exec_dir(dir: PathBuf) {
+    let _ = INTERNAL_EXEC.set(dir);
+}
+
+/// App-private executable-safe folder (for Android `jre25` and `dlopen` native libraries).
+pub fn internal_exec_dir() -> PathBuf {
+    INTERNAL_EXEC.get().cloned().unwrap_or_else(private_home)
+}
+
+/// Root game folder when given either the game root or one of its organized subdirectories.
+pub fn home_of(dir: &Path) -> &Path {
+    match dir.file_name().and_then(|n| n.to_str()) {
+        Some("config" | "minecraft" | "diagnostic" | "cache" | "other") => {
+            dir.parent().unwrap_or(dir)
+        }
+        _ => dir,
+    }
+}
+
+pub fn minecraft_dir(home: &Path) -> PathBuf {
+    home_of(home).join("minecraft")
+}
+pub fn assets_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("assets")
+}
+pub fn worlds_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("worlds")
+}
+pub fn shaderpacks_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("shaderpacks")
+}
+pub fn resourcepacks_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("resourcepacks")
+}
+pub fn datapacks_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("datapack")
+}
+pub fn wardrobe_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("wardrobe")
+}
+pub fn skins_dir(home: &Path) -> PathBuf {
+    wardrobe_dir(home)
+}
+pub fn capes_dir(home: &Path) -> PathBuf {
+    wardrobe_dir(home)
+}
+pub fn mods_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("mods")
+}
+pub fn screenshots_dir(home: &Path) -> PathBuf {
+    minecraft_dir(home).join("screenshots")
+}
+pub fn diagnostic_dir(home: &Path) -> PathBuf {
+    home_of(home).join("diagnostic")
+}
 pub fn logs_dir(home: &Path) -> PathBuf {
-    home.join("logs")
+    diagnostic_dir(home).join("logs")
 }
 pub fn crash_reports_dir(home: &Path) -> PathBuf {
-    home.join("crash-reports")
+    diagnostic_dir(home).join("reports")
+}
+pub fn benchmark_dir(home: &Path) -> PathBuf {
+    diagnostic_dir(home).join("benchmark")
+}
+pub fn cache_root(home: &Path) -> PathBuf {
+    home_of(home).join("cache")
+}
+pub fn terrains_dir(home: &Path) -> PathBuf {
+    cache_root(home).join("terrains")
+}
+pub fn commands_cache_file(home: &Path) -> PathBuf {
+    cache_root(home).join("commands.json")
+}
+pub fn index_cache_file(home: &Path) -> PathBuf {
+    cache_root(home).join("index.json")
+}
+pub fn config_dir(home: &Path) -> PathBuf {
+    home_of(home).join("config")
+}
+pub fn settings_file(home: &Path) -> PathBuf {
+    config_dir(home).join("settings.json")
+}
+pub fn player_file(home: &Path) -> PathBuf {
+    config_dir(home).join("player.json")
+}
+pub fn servers_file(home: &Path) -> PathBuf {
+    config_dir(home).join("servers.json")
+}
+pub fn skins_file(home: &Path) -> PathBuf {
+    config_dir(home).join("skins.json")
+}
+pub fn debug_profile_file(home: &Path) -> PathBuf {
+    config_dir(home).join("debug-profile.json")
+}
+pub fn controls_dir(home: &Path) -> PathBuf {
+    config_dir(home).join("controls")
+}
+pub fn controller_controls_dir(home: &Path) -> PathBuf {
+    controls_dir(home).join("controller")
+}
+pub fn pocket_controls_dir(home: &Path) -> PathBuf {
+    controls_dir(home).join("pocket")
+}
+pub fn classic_controls_dir(home: &Path) -> PathBuf {
+    controls_dir(home).join("classic")
+}
+pub fn other_dir(home: &Path) -> PathBuf {
+    home_of(home).join("other")
 }
 
 /// The `latest.log` this run writes, once `init` opened it.

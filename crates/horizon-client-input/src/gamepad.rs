@@ -13,6 +13,8 @@ use std::{
 
 use crate::mouse::SmoothDouble;
 
+pub mod android;
+
 pub const FILE: &str = "horizon-controller.txt";
 /// The widest dead zone a stick takes, from the file and from its slider alike.
 pub const DEADZONE_MAX: f32 = 0.9;
