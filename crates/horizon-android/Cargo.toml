@@ -17,7 +17,7 @@ path = "../horizon-client/src/android_lib.rs"
 [target.'cfg(target_os = "android")'.dependencies]
 # `horizon-extras`, as the desktop's default: Options' Horizon Settings and Mods, Play with Friends
 # and the cosmetics, which 0.8.0 had before Horizon put them behind the feature.
-horizon-client = { path = "../android", default-features = false, features = ["horizon-extras"] }
+horizon-client = { path = "../horizon-client", default-features = false, features = ["horizon-extras"] }
 # What the desktop's mod host installs before the engine starts (android_lib.rs `install_platform`).
 horizon-engine-slots = { path = "../horizon-engine-slots" }
 mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api" }
