@@ -1,0 +1,256 @@
+name: seed-26-4
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_sha:
+        description: Pinned horizon-rust/horizon commit SHA
+        type: string
+        default: dc8643a492
+      target_branch:
+        description: Branch to seed in RTLauncher/android
+        type: string
+        default: upgrade/26.4
+permissions:
+  contents: write
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout RTLauncher/android (main)
+        uses: actions/checkout@v7
+        with:
+          path: rt
+          ref: main
+          fetch-depth: 1
+
+      - name: Fetch pinned horizon-rust/horizon snapshot
+        env:
+          UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+        run: |
+          mkdir -p work
+          cd work
+          git init -b "${{ inputs.target_branch }}"
+          git remote add upstream https://github.com/horizon-rust/horizon.git
+          if ! git fetch --depth 1 upstream "$UPSTREAM_SHA"; then
+            git fetch --depth 1 upstream main
+          fi
+          git checkout --detach FETCH_HEAD
+          echo "UPSTREAM_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git log -1 --oneline
+          rm -rf .git
+
+      - name: Overlay self-contained RTLauncher Android files
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib, re, shutil
+
+          rt = pathlib.Path("rt")
+          work = pathlib.Path("work")
+
+          def copy_tree(src, dst):
+              if not src.exists():
+                  print(f"SKIP missing: {src}")
+                  return
+              if dst.exists():
+                  shutil.rmtree(dst)
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copytree(src, dst)
+              print(f"COPY dir:  {src} -> {dst}")
+
+          def copy_file(src, dst):
+              if not src.exists():
+                  print(f"SKIP missing: {src}")
+                  return
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(src, dst)
+              print(f"COPY file: {src} -> {dst}")
+
+          # 1. Self-contained Android crates, packaging, controls, third_party patches
+          copy_tree(rt / "packaging/android", work / "packaging/android")
+          copy_tree(rt / "controls", work / "controls")
+          copy_tree(rt / "crates/horizon-android", work / "crates/horizon-android")
+          copy_tree(rt / "crates/starexx-account", work / "crates/starexx-account")
+          copy_tree(rt / "crates/starexx-catalog", work / "crates/starexx-catalog")
+          copy_tree(rt / "third_party/winit", work / "third_party/winit")
+          copy_tree(rt / "third_party/android-activity", work / "third_party/android-activity")
+          copy_tree(rt / "third_party/libadrenotools", work / "third_party/libadrenotools")
+
+          # 2. RTLauncher client Android/Starexx modules (keep upstream path crates/horizon-client/)
+          copy_tree(rt / "crates/android/src/game/starexx", work / "crates/horizon-client/src/game/starexx")
+          copy_tree(rt / "crates/android/src/ha_launcher", work / "crates/horizon-client/src/ha_launcher")
+          for pat in ("android.rs", "android_lib.rs", "android_control_*.rs", "starexx_*.rs"):
+              for f in sorted((rt / "crates/android/src").glob(pat)):
+                  copy_file(f, work / "crates/horizon-client/src" / f.name)
+
+          # 3. horizon-client-render Android-specific controls/display (keep upstream android_gamepad & android_runtime)
+          copy_tree(rt / "crates/horizon-client-render/src/android_controls",
+                    work / "crates/horizon-client-render/src/android_controls")
+          for f in ("android_controls.rs", "android_display.rs"):
+              copy_file(rt / "crates/horizon-client-render/src" / f,
+                        work / "crates/horizon-client-render/src" / f)
+
+          # 4. Repo docs & workflow files
+          for doc in ("README.md", "CONTRIBUTING.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+              copy_file(rt / doc, work / doc)
+          copy_tree(rt / "AGENTS", work / "AGENTS")
+          copy_file(rt / ".github/workflows/android.yml", work / ".github/workflows/android.yml")
+          copy_file(rt / ".github/workflows/seed-26-4.yml", work / ".github/workflows/seed-26-4.yml")
+
+          # 5. Update crates/horizon-android/Cargo.toml path from ../android/ -> ../horizon-client/
+          ha_toml = work / "crates/horizon-android/Cargo.toml"
+          txt = ha_toml.read_text(encoding="utf-8")
+          txt = txt.replace("../android/", "../horizon-client/")
+          ha_toml.write_text(txt, encoding="utf-8")
+          print("PATCHED crates/horizon-android/Cargo.toml")
+
+          # 6. Patch root Cargo.toml workspace (preserve upstream wgpu-hal 31.0.1, pp-rs, LGPL license)
+          root_toml = work / "Cargo.toml"
+          ct = root_toml.read_text(encoding="utf-8")
+          # add excludes
+          for exc in ('"third_party/winit"', '"third_party/android-activity"'):
+              if exc not in ct:
+                  ct = ct.replace(
+                      'exclude = [',
+                      f'exclude = [{exc}, ',
+                      1,
+                  )
+          # add workspace members
+          for mem in ('"crates/horizon-android"', '"crates/starexx-account"', '"crates/starexx-catalog"'):
+              if mem not in ct:
+                  ct = ct.replace(
+                      'members = [\n',
+                      f'members = [\n    {mem},\n',
+                      1,
+                  )
+          # add [patch.crates-io] entries
+          patches = []
+          if 'winit = { path = "third_party/winit" }' not in ct:
+              patches.append('winit = { path = "third_party/winit" }')
+          if 'android-activity = { path = "third_party/android-activity" }' not in ct:
+              patches.append('android-activity = { path = "third_party/android-activity" }')
+          if patches:
+              patch_block = "\n".join(patches)
+              if "[patch.crates-io]" in ct:
+                  ct = ct.replace("[patch.crates-io]\n", f"[patch.crates-io]\n{patch_block}\n", 1)
+              else:
+                  ct += f"\n[patch.crates-io]\n{patch_block}\n"
+          root_toml.write_text(ct, encoding="utf-8")
+          print("PATCHED root Cargo.toml")
+          PYEOF
+
+      - name: Generate migration audit report
+        run: |
+          python3 - <<'PYEOF' > migration-report.txt
+          import pathlib, subprocess
+
+          rt = pathlib.Path("rt")
+          work = pathlib.Path("work")
+
+          def rel_files(root):
+              if not root.exists():
+                  return set()
+              return {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+
+          print(f"UPSTREAM_HEAD={subprocess.check_output(['bash','-lc','echo $UPSTREAM_HEAD'], text=True).strip()}")
+          print("\n=== 1. RTLauncher client files missing in work/crates/horizon-client/src ===")
+          rt_c = rel_files(rt / "crates/android/src")
+          wk_c = rel_files(work / "crates/horizon-client/src")
+          for p in sorted(rt_c - wk_c):
+              print("  ONLY_RT:", p)
+
+          print("\n=== 2. RTLauncher render files missing in work/crates/horizon-client-render/src ===")
+          rt_r = rel_files(rt / "crates/horizon-client-render/src")
+          wk_r = rel_files(work / "crates/horizon-client-render/src")
+          for p in sorted(rt_r - wk_r):
+              print("  ONLY_RT:", p)
+
+          print("\n=== 3. RTLauncher crates/android/Cargo.toml vs upstream crates/horizon-client/Cargo.toml ===")
+          diff = subprocess.run(
+              ["diff", "-u", str(work / "crates/horizon-client/Cargo.toml"), str(rt / "crates/android/Cargo.toml")],
+              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+          )
+          print(diff.stdout)
+
+          print("\n=== 4. RTLauncher crates/horizon-client-render/Cargo.toml vs upstream ===")
+          diff_r = subprocess.run(
+              ["diff", "-u", str(work / "crates/horizon-client-render/Cargo.toml"), str(rt / "crates/horizon-client-render/Cargo.toml")],
+              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+          )
+          print(diff_r.stdout[:12000])
+
+          print("\n=== 5. Files in rt/crates/android/src referencing android:: or starexx or ha_launcher (excl. starexx/, ha_launcher/, android*.rs) ===")
+          out = subprocess.run(
+              ["grep", "-rlE", r'crate::android|horizon_client::android|starexx|ha_launcher|target_os = "android"',
+               str(rt / "crates/android/src")],
+              stdout=subprocess.PIPE, text=True
+          )
+          for line in sorted(out.stdout.splitlines()):
+              rel = line.replace("rt/crates/android/src/", "")
+              if rel.startswith(("game/starexx/", "ha_launcher/", "android", "starexx_")):
+                  continue
+              print("  HOOK:", rel)
+
+          print("\n=== 6. Files in rt/crates/horizon-client-render/src referencing android_controls or android_display or starexx or target_os = android ===")
+          out2 = subprocess.run(
+              ["grep", "-rlE", r'android_controls|android_display|starexx|target_os = "android"',
+               str(rt / "crates/horizon-client-render/src")],
+              stdout=subprocess.PIPE, text=True
+          )
+          for line in sorted(out2.stdout.splitlines()):
+              rel = line.replace("rt/crates/horizon-client-render/src/", "")
+              if rel.startswith(("android_controls", "android_display")):
+                  continue
+              print("  RENDER_HOOK:", rel)
+
+          print("\n=== 7. Custom RTLauncher crates referenced across rt/crates (non-android) ===")
+          out3 = subprocess.run(
+              ["grep", "-rlE", r'starexx-account|starexx-catalog|starexx_account|starexx_catalog|horizon-android',
+               str(rt / "crates")],
+              stdout=subprocess.PIPE, text=True
+          )
+          for line in sorted(out3.stdout.splitlines()):
+              if "/game/starexx/" in line or "/starexx-" in line or "/horizon-android/" in line:
+                  continue
+              print("  CRATE_REF:", line)
+
+          print("\n=== 8. RTLauncher crates/android/src/lib.rs diff vs upstream ===")
+          diff_l = subprocess.run(
+              ["diff", "-u", str(work / "crates/horizon-client/src/lib.rs"), str(rt / "crates/android/src/lib.rs")],
+              stdout=subprocess.PIPE, text=True
+          )
+          print(diff_l.stdout[:8000])
+
+          print("\n=== 9. RTLauncher crates/android/assets/horizon/lang/en_us.json starexx keys count ===")
+          import json
+          rt_lang = json.loads((rt / "crates/android/assets/horizon/lang/en_us.json").read_text(encoding="utf-8"))
+          wk_lang = json.loads((work / "crates/horizon-client/assets/horizon/lang/en_us.json").read_text(encoding="utf-8"))
+          extra_keys = sorted(k for k in rt_lang if k not in wk_lang)
+          print(f"  EXTRA_LANG_KEYS={len(extra_keys)}")
+          for k in extra_keys[:40]:
+              print(f"    {k}")
+          PYEOF
+          wc -l migration-report.txt
+          head -n 60 migration-report.txt
+
+      - name: Upload migration audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-report-26-4
+          path: migration-report.txt
+          retention-days: 30
+
+      - name: Push upgrade/26.4 branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.target_branch }}
+        run: |
+          cd work
+          git init -b "$BRANCH"
+          git config user.name "realstarexx"
+          git config user.email "231820251+realstarexx@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git add -A
+          git commit -m "Seed ${BRANCH} from horizon-rust/horizon ${UPSTREAM_HEAD:0:10} with RTLauncher overlay"
+          git push --force origin "HEAD:refs/heads/${BRANCH}"
+          echo "Seeded ${BRANCH} at $(git rev-parse HEAD)"
