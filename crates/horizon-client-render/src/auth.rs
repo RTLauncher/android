@@ -5,7 +5,7 @@
 //! process's memory: it is never logged, printed or written anywhere.
 use std::{
     path::Path,
-    sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, TryLockError},
+    sync::{Arc, Mutex, PoisonError, RwLock, TryLockError},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -20,6 +20,7 @@ pub struct AuthSession {
     pub uuid: u128,
     pub xuid: Option<String>,
     access_token: String,
+    ely: bool,
 }
 impl std::fmt::Debug for AuthSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -47,7 +48,17 @@ impl AuthSession {
             uuid,
             xuid: None,
             access_token: access_token.to_owned(),
+            ely: false,
         }
+    }
+    pub fn ely(name: &str, uuid: u128, access_token: &str) -> Self {
+        let mut session = Self::new(name, uuid, access_token);
+        session.ely = true;
+        session
+    }
+    /// An Ely.by account: its skin is on Ely.by, not on Mojang's profile.
+    pub fn is_ely(&self) -> bool {
+        self.ely
     }
 
     pub fn access_token(&self) -> &str {
@@ -68,14 +79,15 @@ impl AuthSession {
         let access_token = field("access_token")
             .filter(|t| !t.is_empty())
             .ok_or("the session has no access token")?;
-        if field("user_type").is_some_and(|t| t != "msa") {
-            return Err("the session is not a Microsoft account session".into());
+        if field("user_type").is_some_and(|t| t != "msa" && t != "ely") {
+            return Err("the session is not a Microsoft or Ely.by account session".into());
         }
         Ok(Self {
             name: name.to_owned(),
             uuid,
             xuid: field("xuid").map(str::to_owned),
             access_token: access_token.to_owned(),
+            ely: field("user_type") == Some("ely"),
         })
     }
     /// Read the session file the launcher wrote and delete it at once. It
@@ -460,9 +472,13 @@ pub fn join_server(session: &AuthSession, server_hash: &str) -> Result<(), JoinE
 }
 
 fn join_server_once(session: &AuthSession, server_hash: &str) -> Result<(), JoinError> {
-    drop(WARMING.lock().unwrap_or_else(|e| e.into_inner()));
-    let doc = discovery()?;
-    let url = endpoint(&doc, "session", "join").ok_or(JoinError::Unavailable)?;
+    let url = if session.ely {
+        "https://authserver.ely.by/session/join".to_owned()
+    } else {
+        drop(WARMING.lock().unwrap_or_else(|e| e.into_inner()));
+        let doc = discovery()?;
+        endpoint(&doc, "session", "join").ok_or(JoinError::Unavailable)?
+    };
     match agent()
         .post(&url)
         .set("Content-Type", "application/json; charset=utf-8")

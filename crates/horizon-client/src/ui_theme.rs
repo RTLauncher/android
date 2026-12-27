@@ -669,6 +669,31 @@ impl<'a> Ui<'a> {
             pen
         })
     }
+    /// Shrinks `size` (never below one pixel/pack step) so `text` fits in `room` dp.
+    pub(crate) fn fit(&self, face: Face, size: f32, text: &str, room: f32) -> f32 {
+        const PACK_LINE: f32 = 9.0;
+        const PACK_LINE_PER_PX: f32 = 1.2;
+        const FIT_STEPS: usize = 8;
+        let wide = self.measure(face, size, text);
+        if wide <= room || wide <= 0.0 {
+            return size;
+        }
+        if with_cache(self.atlas, |c| c.fonts.is_none()) {
+            let px = (size * self.density * 4.0).round() / 4.0;
+            let scale = (px * PACK_LINE_PER_PX / PACK_LINE).round().max(1.0);
+            let fits = (room / (wide / scale)).floor().clamp(1.0, scale);
+            return fits * PACK_LINE / PACK_LINE_PER_PX / self.density;
+        }
+        let quarter = 0.25 / self.density;
+        let mut fit = size * room / wide;
+        for _ in 0..FIT_STEPS {
+            if self.measure(face, fit, text) <= room || fit <= quarter {
+                break;
+            }
+            fit -= quarter;
+        }
+        fit
+    }
     /// The advance of `text` in dp.
     pub fn measure(&self, face: Face, size: f32, text: &str) -> f32 {
         let px = (size * self.density * 4.0).round() / 4.0;

@@ -15,6 +15,53 @@ pub struct Jdk {
 
 const TIMEOUT: Duration = Duration::from_secs(3600);
 
+/// A Java runtime the program running the preparer supplies (on Android, where no Java
+/// is installed and programs run only from the app's own library folder).
+pub struct Supplied {
+    pub java: PathBuf,
+    pub javac: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
+static SUPPLIED: std::sync::OnceLock<Supplied> = std::sync::OnceLock::new();
+
+/// Prepare with `runtime` in this process; false when one was supplied already.
+pub fn supply(runtime: Supplied) -> bool {
+    SUPPLIED.set(runtime).is_ok()
+}
+
+pub(crate) const SMALL_ANDROID: bool =
+    cfg!(all(target_os = "android", target_pointer_width = "32"));
+
+/// Maximum exporter heap on Android 32-bit; other targets retain their requests.
+pub fn max_heap_mib() -> Option<u64> {
+    if !SMALL_ANDROID {
+        return None;
+    }
+    static LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    Some(
+        *LIMIT.get_or_init(|| {
+            small_heap_limit(&fs::read_to_string("/proc/meminfo").unwrap_or_default())
+        }),
+    )
+}
+
+fn small_heap_limit(meminfo: &str) -> u64 {
+    let total_kib = meminfo.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next()? != "MemTotal:" {
+            return None;
+        }
+        let kib = fields.next()?.parse::<u64>().ok()?;
+        (fields.next()? == "kB").then_some(kib)
+    });
+    if total_kib.is_some_and(|kib| kib >= 1536 * 1024) {
+        512
+    } else {
+        384
+    }
+}
+
 /// Options for every JVM preparing starts (the exporters, the data generator, javac with `-J`).
 /// They are short batch jobs that run side by side: the C2 compiler's background work costs
 /// more CPU than it wins back, and the serial collector keeps their heaps small. Measured on the
@@ -43,6 +90,9 @@ pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
         command
     };
+    if let Some(supplied) = SUPPLIED.get() {
+        command.envs(supplied.env.iter().map(|(k, v)| (k, v)));
+    }
     command
 }
 
@@ -279,6 +329,13 @@ pub fn find_with_probe(
          Install it, or set JAVA_HOME to it, and try again."
     );
     let mut candidates = Vec::new();
+    if let Some(supplied) = SUPPLIED.get() {
+        candidates.push((
+            supplied.javac.clone(),
+            supplied.java.clone(),
+            "the supplied Java",
+        ));
+    }
     if let Some(home) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()) {
         let bin = Path::new(&home).join("bin");
         candidates.push((

@@ -34,7 +34,7 @@ pub fn render_layers_old(
     extra: &[(&crate::mobs::Part, [f32; 4], u32, u32, bool)],
     out: &mut Vec<crate::mesher::Vertex>,
 ) {
-    crate::mobs::render::render_layers(m, alpha, camera, atlas, light, data, extra, None, out);
+    crate::mobs::render::render_layers(m, alpha, camera, atlas, light, data, &crate::mobs::render::WornArmor::default(), extra, None, out);
 }
 
 /// A stack of the panel's events as the old panel gave it: the item by its id.
