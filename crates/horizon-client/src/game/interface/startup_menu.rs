@@ -1480,13 +1480,7 @@ impl Loading {
         let Some(gui) = &self.gui else {
             // The pack's screens do not exist yet: the boot screen's animated
             // wordmark holds the window while they load.
-            horizon_client::ui_theme::draw_boot(
-                &self.boot,
-                batch,
-                self.boot_volume(),
-                &self.vanilla_root,
-                &self.settings.sound_device,
-            );
+            horizon_client::ui_theme::draw_boot(&self.boot, batch, &[]);
             if cfg!(feature = "horizon-extras") {
                 horizon_client::ui_theme::draw_boot_log(
                     &self.boot,

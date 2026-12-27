@@ -151,6 +151,8 @@ pub fn source_volume(i: usize) -> f32 {
 
 #[derive(Clone, Debug)]
 pub struct Settings {
+    pub touch: crate::android_controls::Settings,
+    pub keypad: crate::keypad::Settings,
     /// Degrees, 30..=110 (options.txt stores (fov - 70) / 40).
     pub fov: f32,
     /// Chunks, 2..=32.
@@ -279,6 +281,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            touch: crate::android_controls::Settings::default(),
+            keypad: crate::keypad::Settings::default(),
             fov: 70.0,
             render_distance: 12,
             simulation_distance: 12,
@@ -495,6 +499,8 @@ impl Settings {
             .parent()
             .map(|dir| crate::mod_list::ModList::load(&crate::logging::shared_dir(dir)))
             .unwrap_or_default();
+        let touch = crate::android_controls::Settings::default();
+        let keypad = crate::keypad::Settings::load(&path.with_file_name("keypad.json"));
         let mut settings = match fs::read(path) {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
@@ -504,6 +510,8 @@ impl Settings {
                     horizon.api = parsed.horizon.api;
                 }
                 Self {
+                    touch: touch.clone(),
+                    keypad: keypad.clone(),
                     horizon,
                     controller,
                     extras,
@@ -512,6 +520,8 @@ impl Settings {
                 }
             }
             Err(_) => Self {
+                touch,
+                keypad,
                 horizon,
                 controller,
                 extras,

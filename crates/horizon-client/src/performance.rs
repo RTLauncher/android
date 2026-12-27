@@ -74,7 +74,7 @@ pub fn start(home: &Path, metadata: Value) -> horizon_client::Result<()> {
         worker,
         dropped: 0,
     });
-    spans::record_timings(true);
+    spans::enable(true); spans::record_here(true);
 
     ACTIVE.store(true, Ordering::Relaxed);
     Ok(())
@@ -131,7 +131,7 @@ pub fn record(frame: f32, cpu: f32, gpu: &[f32], phases: [f32; 4]) -> Option<Val
     }
     let row = json!({"type":"sample","t_ms":r.start.elapsed().as_millis(),
         "window_wall_ms":r.interval.elapsed().as_millis(),"frames":r.frames.summary(),
-        "timings":spans::drain_timings(),"slow_events":std::mem::take(&mut r.slow),
+        "timings":serde_json::Value::Array(spans::take().into_iter().map(|s| json!({"stage": s.name, "wall_ms": s.ms, "thread_cpu_ms": s.cpu_ms})).collect()),"slow_events":std::mem::take(&mut r.slow),
         "dropped_samples":r.dropped});
     r.frames.reset();
     r.interval = Instant::now();
@@ -145,7 +145,7 @@ pub fn submit(mut row: Value, context: Value) {
             Err(mpsc::TrySendError::Full(_)) => r.dropped += 1,
             Err(mpsc::TrySendError::Disconnected(_)) => {
                 ACTIVE.store(false, Ordering::Relaxed);
-                spans::record_timings(false);
+                spans::record_here(false); spans::enable(false);
             }
         }
     }
@@ -158,16 +158,16 @@ pub fn stop() {
         if !r.frames.frame_millis().is_empty() {
             let _ = r.sender.try_send(json!({"type":"sample","partial":true,
                 "t_ms":r.start.elapsed().as_millis(),"window_wall_ms":r.interval.elapsed().as_millis(),
-                "frames":r.frames.summary(),"timings":spans::drain_timings(),
+                "frames":r.frames.summary(),"timings":serde_json::Value::Array(spans::take().into_iter().map(|s| json!({"stage": s.name, "wall_ms": s.ms, "thread_cpu_ms": s.cpu_ms})).collect()),
                 "slow_events":r.slow,"dropped_samples":r.dropped}));
         }
-        spans::record_timings(false);
+        spans::record_here(false); spans::enable(false);
         drop(r.sender);
         if !matches!(r.worker.join(), Ok(Ok(()))) {
             log::warn!("Performance report writer failed");
         }
     }
-    spans::record_timings(false);
+    spans::record_here(false); spans::enable(false);
 }
 fn reports(home: &Path) -> Vec<PathBuf> {
     let mut files: Vec<_> = std::fs::read_dir(crate::logging::crash_reports_dir(home))
