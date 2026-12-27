@@ -187,17 +187,16 @@ jobs:
           entry_path = work / "crates/horizon-client/src/entry.rs"
           entry = entry_path.read_text(encoding="utf-8")
           if "fn set_after_log" not in entry:
-              hook = '''
-/// Runs once the log is open (Android's start-up notes, its platform set-up that logs); set before [`start`].
-static AFTER_LOG: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
-
-/// Register what runs once the log is open (see `AFTER_LOG`).
-pub fn set_after_log(hook: impl FnOnce() + Send + 'static) {
-    *AFTER_LOG
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(hook));
-}
-'''
+              hook = (
+                  "\n/// Runs once the log is open (Android's start-up notes, its platform set-up that logs); set before [`start`].\n"
+                  "static AFTER_LOG: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);\n\n"
+                  "/// Register what runs once the log is open (see `AFTER_LOG`).\n"
+                  "pub fn set_after_log(hook: impl FnOnce() + Send + 'static) {\n"
+                  "    *AFTER_LOG\n"
+                  "        .lock()\n"
+                  "        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(hook));\n"
+                  "}\n"
+              )
               entry = entry + hook
               # Invoke AFTER_LOG right after logging::init if present
               m = re.search(r"(logging::init\([^\n;]+;\n)", entry)
@@ -217,14 +216,13 @@ pub fn set_after_log(hook: impl FnOnce() + Send + 'static) {
           log_path = work / "crates/horizon-client-render/src/logging.rs"
           log_rs = log_path.read_text(encoding="utf-8")
           if "fn set_console" not in log_rs:
-              console_block = '''
-static CONSOLE: std::sync::OnceLock<fn(log::Level, &str)> = std::sync::OnceLock::new();
-
-/// Prints messages with `console` from now on (before `init`).
-pub fn set_console(console: fn(log::Level, &str)) {
-    let _ = CONSOLE.set(console);
-}
-'''
+              console_block = (
+                  "\nstatic CONSOLE: std::sync::OnceLock<fn(log::Level, &str)> = std::sync::OnceLock::new();\n\n"
+                  "/// Prints messages with `console` from now on (before `init`).\n"
+                  "pub fn set_console(console: fn(log::Level, &str)) {\n"
+                  "    let _ = CONSOLE.set(console);\n"
+                  "}\n"
+              )
               log_rs = log_rs.replace(
                   "static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();",
                   "static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();\n" + console_block,
