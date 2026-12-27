@@ -82,7 +82,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-${{ matrix.abi }}
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/rtlauncher' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/rtlauncher' || github.ref == 'refs/heads/upgrade/26.4' }}
       - name: Unpack signing keystore
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

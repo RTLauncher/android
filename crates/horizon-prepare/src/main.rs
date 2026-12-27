@@ -155,8 +155,13 @@ fn main() -> ExitCode {
                     .ok_or_else(|| format!("{name} needs a path")),
             }
         };
+        let is_compile_exporters =
+            assets.as_deref().and_then(|a| a.to_str()) == Some("compile-exporters");
         let parsed = match flag.as_str() {
-            "--prepare" | "--server-jar" | "--check" if assets.is_some() => {
+            "--prepare" | "--server-jar" if assets.is_some() && !is_compile_exporters => {
+                Err(format!("{flag} is for preparing, not for asset copying"))
+            }
+            "--check" if assets.is_some() => {
                 Err(format!("{flag} is for preparing, not for asset copying"))
             }
             "--prepare" if inline.is_none() => {
