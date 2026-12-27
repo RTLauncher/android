@@ -1,0 +1,357 @@
+name: port-26-4
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Target migration branch
+        type: string
+        default: upgrade/26.4
+      dry_run:
+        description: Inspect and report only without pushing
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 1
+          path: rt
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 1
+          path: work
+
+      - name: Port missing RTLauncher Android modules and report API gaps
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib, re, shutil, subprocess
+
+          rt = pathlib.Path("rt")
+          work = pathlib.Path("work")
+          report = []
+
+          def log(msg):
+              print(msg)
+              report.append(msg)
+
+          def copy_file(src_rel, dst_rel):
+              src = rt / src_rel
+              dst = work / dst_rel
+              if not src.exists():
+                  log(f"MISSING_SRC: {src_rel}")
+                  return False
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(src, dst)
+              log(f"COPIED: {src_rel} -> {dst_rel}")
+              return True
+
+          # 1. Copy missing Android-specific files into crates/horizon-client/src/
+          client_copies = [
+              "accounts.rs",
+              "bedrock_touch.rs",
+              "diagnostics.rs",
+              "diagnostics/exit_reports.rs",
+              "import.rs",
+              "performance.rs",
+              "platform.rs",
+              "preparer.rs",
+              "preparer_install.rs",
+              "stats_overlay.rs",
+              "stick_memory.rs",
+              "touch.rs",
+              "title/account.rs",
+              "game/interface/pad/android.rs",
+          ]
+          for rel in client_copies:
+              copy_file(f"crates/android/src/{rel}", f"crates/horizon-client/src/{rel}")
+
+          # 2. Copy missing Android-specific render modules into crates/horizon-client-render/src/
+          render_copies = [
+              "elyby.rs",
+              "gpu_drivers.rs",
+              "own_buttons.rs",
+              "own_skin.rs",
+              "system_stats.rs",
+              "gfx/boot.rs",
+          ]
+          for rel in render_copies:
+              copy_file(f"crates/horizon-client-render/src/{rel}", f"crates/horizon-client-render/src/{rel}")
+
+          # 3. Copy ui_theme.rs from RTLauncher (ha_launcher relies heavily on RTLauncher's extended theme API)
+          #    Save diff snippet to report first so nothing upstream is silently lost.
+          rt_theme = (rt / "crates/android/src/ui_theme.rs").read_text(encoding="utf-8")
+          up_theme = (work / "crates/horizon-client/src/ui_theme.rs").read_text(encoding="utf-8")
+          rt_syms = set(re.findall(r"pub (?:fn|struct|enum|const|type|mod) (\w+)", rt_theme))
+          up_syms = set(re.findall(r"pub (?:fn|struct|enum|const|type|mod) (\w+)", up_theme))
+          log(f"UI_THEME only_in_upstream: {sorted(up_syms - rt_syms)}")
+          log(f"UI_THEME only_in_rt: {sorted(rt_syms - up_syms)}")
+          copy_file("crates/android/src/ui_theme.rs", "crates/horizon-client/src/ui_theme.rs")
+
+          # 4. Declare new render modules in crates/horizon-client-render/src/lib.rs & gfx.rs
+          rlib_path = work / "crates/horizon-client-render/src/lib.rs"
+          rlib = rlib_path.read_text(encoding="utf-8")
+          for mod in ("elyby", "gpu_drivers", "own_buttons", "own_skin", "system_stats"):
+              decl = f"pub mod {mod};"
+              if decl not in rlib:
+                  rlib = rlib.replace("pub mod android_gamepad;", f"{decl}\npub mod android_gamepad;", 1)
+                  log(f"RENDER_LIB: added {decl}")
+          rlib_path.write_text(rlib, encoding="utf-8")
+
+          gfx_path = work / "crates/horizon-client-render/src/gfx.rs"
+          gfx = gfx_path.read_text(encoding="utf-8")
+          if "mod boot;" not in gfx:
+              gfx = re.sub(r"(pub mod arena;|mod arena;)", r"\1\npub mod boot;", gfx, count=1)
+              if "pub mod boot;" not in gfx:
+                  gfx = "pub mod boot;\n" + gfx
+              gfx_path.write_text(gfx, encoding="utf-8")
+              log("GFX_RS: added pub mod boot;")
+
+          # 5. Wire starexx-account and horizon-prepare into crates/horizon-client-lib/Cargo.toml
+          lct_path = work / "crates/horizon-client-lib/Cargo.toml"
+          lct = lct_path.read_text(encoding="utf-8")
+          extra_deps = []
+          if "starexx-account" not in lct:
+              extra_deps.append('starexx-account = { path = "../starexx-account" }')
+          if "horizon-prepare" not in lct:
+              extra_deps.append('horizon-prepare = { path = "../horizon-prepare" }')
+          if extra_deps:
+              lct = lct.replace(
+                  'horizon-theme = { path = "../horizon-theme" }\n',
+                  'horizon-theme = { path = "../horizon-theme" }\n' + "\n".join(extra_deps) + "\n",
+                  1,
+              )
+              lct_path.write_text(lct, encoding="utf-8")
+              log(f"CLIENT_LIB_CARGO: added {extra_deps}")
+
+          # 6. Wire missing modules & re-exports into crates/horizon-client/src/client_lib.rs
+          cl_path = work / "crates/horizon-client/src/client_lib.rs"
+          cl = cl_path.read_text(encoding="utf-8")
+          # Add render re-exports (excluding offline_name which upstream keeps in horizon-client)
+          for mod in ("elyby", "gpu_drivers", "own_buttons", "own_skin", "system_stats"):
+              if not re.search(rf"\b{mod}\b", cl.split("pub mod attribute_updates;")[0]):
+                  cl = cl.replace("    assets, ", f"    assets, {mod}, ", 1)
+                  log(f"CLIENT_LIB_REEXPORT_RENDER: {mod}")
+          # Add crate-root modules + android/input_mode re-exports
+          root_adds = [
+              "pub mod accounts;",
+              "pub mod bedrock_touch;",
+              "pub use horizon_client_render::{android_controls, android_display, keypad};",
+              "pub mod android_control_assets;",
+              "pub mod android_control_keyboard;",
+              "pub mod android_control_text;",
+              "pub mod android_control_theme;",
+              "pub mod android_control_ui;",
+              "pub mod import;",
+              "pub mod platform;",
+              "pub mod preparer;",
+              "pub mod starexx_mod_api;",
+              "pub mod starexx_releases;",
+              "pub mod starexx_store;",
+              "pub mod stats_overlay;",
+              "pub mod stick_memory;",
+              "pub mod touch;",
+              "pub use horizon_client_input::input_mode;",
+          ]
+          missing_root = [line for line in root_adds if line not in cl]
+          if missing_root:
+              cl = cl.replace(
+                  "pub mod attribute_updates;",
+                  "\n".join(missing_root) + "\npub mod attribute_updates;",
+                  1,
+              )
+              log(f"CLIENT_LIB_MODS: added {len(missing_root)} lines")
+          cl_path.write_text(cl, encoding="utf-8")
+
+          # 7. Ensure crates/horizon-client/src/lib.rs exposes diagnostics and performance
+          lib_path = work / "crates/horizon-client/src/lib.rs"
+          lib_rs = lib_path.read_text(encoding="utf-8")
+          for mod in ("diagnostics", "performance"):
+              decl = f"pub mod {mod};"
+              if decl not in lib_rs:
+                  lib_rs += f"\n{decl}\n"
+                  log(f"LIB_RS: added {decl}")
+          lib_path.write_text(lib_rs, encoding="utf-8")
+
+          # 8. Add entry::set_after_log in crates/horizon-client/src/entry.rs
+          entry_path = work / "crates/horizon-client/src/entry.rs"
+          entry = entry_path.read_text(encoding="utf-8")
+          if "fn set_after_log" not in entry:
+              hook = '''
+/// Runs once the log is open (Android's start-up notes, its platform set-up that logs); set before [`start`].
+static AFTER_LOG: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
+
+/// Register what runs once the log is open (see `AFTER_LOG`).
+pub fn set_after_log(hook: impl FnOnce() + Send + 'static) {
+    *AFTER_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(hook));
+}
+'''
+              entry = entry + hook
+              # Invoke AFTER_LOG right after logging::init if present
+              m = re.search(r"(logging::init\([^\n;]+;\n)", entry)
+              if m:
+                  invoke = (
+                      "    if let Some(hook) = AFTER_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {\n"
+                      "        hook();\n"
+                      "    }\n"
+                  )
+                  entry = entry[:m.end()] + invoke + entry[m.end():]
+                  log("ENTRY_RS: added set_after_log + invocation after logging::init")
+              else:
+                  log("ENTRY_RS: added set_after_log (manual invocation check needed)")
+              entry_path.write_text(entry, encoding="utf-8")
+
+          # 9. Add logging::set_console in crates/horizon-client-render/src/logging.rs
+          log_path = work / "crates/horizon-client-render/src/logging.rs"
+          log_rs = log_path.read_text(encoding="utf-8")
+          if "fn set_console" not in log_rs:
+              console_block = '''
+static CONSOLE: std::sync::OnceLock<fn(log::Level, &str)> = std::sync::OnceLock::new();
+
+/// Prints messages with `console` from now on (before `init`).
+pub fn set_console(console: fn(log::Level, &str)) {
+    let _ = CONSOLE.set(console);
+}
+'''
+              log_rs = log_rs.replace(
+                  "static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();",
+                  "static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();\n" + console_block,
+                  1,
+              )
+              # Wire console output into Logger::log where stderr is computed
+              old_stderr = "        let stderr = horizon.then(|| message.clone());"
+              new_stderr = (
+                  "        if let Some(console) = CONSOLE.get() {\n"
+                  "            console(level, &message);\n"
+                  "        }\n"
+                  "        let stderr = if CONSOLE.get().is_some() { None } else { horizon.then(|| message.clone()) };"
+              )
+              if old_stderr in log_rs:
+                  log_rs = log_rs.replace(old_stderr, new_stderr, 1)
+                  log("LOGGING_RS: added set_console + wired Logger::log")
+              else:
+                  log("LOGGING_RS: added set_console (stderr site changed)")
+              log_path.write_text(log_rs, encoding="utf-8")
+
+          # 10. Check where game/starexx modules are referenced & prune unused Starling kinetics/mod-compat files
+          #     Only remove files NOT referenced outside game/starexx/ itself.
+          prune_candidates = [
+              "arms.rs", "basins.rs", "bearings.rs", "belts.rs", "chutes.rs",
+              "falling_trees.rs", "fans.rs", "funnels.rs", "kinetic_machines.rs",
+              "kinetics.rs", "machine_entities.rs", "processing.rs", "saws.rs",
+              "world_content.rs", "perf_lab.rs", "native_compat.rs", "old_mod_net.rs",
+              "mod_assets.rs",
+          ]
+          starexx_dir = work / "crates/horizon-client/src/game/starexx"
+          existing_prune = [f for f in prune_candidates if (starexx_dir / f).exists()]
+          log(f"STAREXX_PRUNE_CANDIDATES: {existing_prune}")
+          # Check references in game/starexx.rs or game.rs or anywhere in crates/horizon-client/src
+          refs = subprocess.run(
+              ["git", "-C", str(work), "grep", "-n", "-E",
+               "starexx::(" + "|".join(f.removesuffix(".rs") for f in existing_prune) + r")\b"],
+              capture_output=True, text=True
+          ).stdout.strip()
+          log("STAREXX_EXTERNAL_REFS:\n" + (refs if refs else "  (none)"))
+
+          # 11. Inspect wgpu-hal custom_get_instance_proc_addr patch in RTLauncher main
+          wgpu_hits = subprocess.run(
+              ["git", "-C", str(rt), "grep", "-n", "custom_get_instance_proc_addr", "third_party/wgpu-hal"],
+              capture_output=True, text=True
+          ).stdout.strip()
+          log("WGPU_HAL_RT_PATCH:\n" + (wgpu_hits if wgpu_hits else "  (none)"))
+
+          # Also show surrounding lines of RTLauncher's wgpu-hal vulkan/instance.rs where it defines/uses it
+          vk_rt = rt / "third_party/wgpu-hal/src/vulkan/instance.rs"
+          vk_work = work / "third_party/wgpu-hal/src/vulkan/instance.rs"
+          if vk_rt.exists() and vk_work.exists():
+              rt_diff = subprocess.run(
+                  ["diff", "-U3", str(vk_work), str(vk_rt)],
+                  capture_output=True, text=True
+              ).stdout
+              matching = []
+              for block in rt_diff.split("@@"):
+                  if "custom_get_instance_proc_addr" in block or "CUSTOM_GET" in block:
+                      matching.append("@@" + block[:1500])
+              log("WGPU_HAL_INSTANCE_HUNKS:\n" + ("\n".join(matching) if matching else "  (none)"))
+
+          # 12. Inspect other small API gaps referenced by check-errors
+          def grep_rt(label, pattern, path):
+              out = subprocess.run(
+                  ["git", "-C", str(rt), "grep", "-n", "-C2", pattern, path],
+                  capture_output=True, text=True
+              ).stdout.strip()
+              log(f"{label}:\n" + (out[:1500] if out else "  (none)"))
+
+          grep_rt("PORT_PACK_REDACTED", "pub fn redacted", "crates/horizon-port-pack")
+          grep_rt("GAMEPAD_SERVER_STICK", "pub struct ServerStick|pub fn server_stick", "crates/horizon-client-input")
+          grep_rt("KEYPAD_ANDROID_DPI", "set_android_dpi", "crates/horizon-client-render")
+          grep_rt("SETTINGS_CUSTOM_ACTION", "CustomAction|CustomButton", "crates/horizon-client-render/src/settings.rs")
+          grep_rt("OPTIONS_UI_ACCOUNT_CAPE", "AccountCape", "crates/horizon-client-render/src/options_ui.rs")
+          grep_rt("GAME_STAREXX_MOD", "starexx", "crates/horizon-client/src/game.rs")
+          grep_rt("RT_ANDROID_GAME_STAREXX_MOD", "mod starexx|starexx", "crates/android/src/game.rs")
+          grep_rt("RT_NATIVE_HOOKS_CAMERA", "camera_read", "crates/android/src/game/native_hooks")
+
+          # Save report
+          pathlib.Path("port-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+          PYEOF
+
+          if [ "$DRY_RUN" != "true" ]; then
+            cd work
+            git config user.name "realstarexx"
+            git config user.email "231820251+realstarexx@users.noreply.github.com"
+            if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+              git add -A
+              git commit -m "Port missing RTLauncher Android modules, client_lib exports, entry and logging hooks"
+              git push origin "HEAD:refs/heads/${BRANCH}"
+            fi
+          fi
+
+      - name: Install Android NDK and Rust
+        working-directory: work
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work
+          shared-key: android-26-4-check-arm64-v8a
+          save-if: true
+
+      - name: Check horizon-android (arm64-v8a)
+        working-directory: work
+        run: |
+          set +e
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 26 check -p horizon-android --keep-going --message-format=short > ../check-raw.txt 2>&1
+          RC=$?
+          echo "CARGO_CHECK_RC=$RC" > ../check-errors.txt
+          grep -E "^(error|.*: error(\[|:))" ../check-raw.txt | head -n 500 >> ../check-errors.txt || true
+          echo "=== SUMMARY ===" >> ../check-errors.txt
+          tail -n 40 ../check-raw.txt >> ../check-errors.txt
+          wc -l ../check-raw.txt ../check-errors.txt
+          exit 0
+
+      - name: Upload port and check reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: port-report-26-4
+          path: |
+            port-report.txt
+            check-errors.txt
+            check-raw.txt
+          retention-days: 14
