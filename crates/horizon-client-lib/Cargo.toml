@@ -17,6 +17,9 @@ path = "../horizon-client/src/client_lib.rs"
 
 [dependencies]
 horizon-guest-stack = { path = "../horizon-guest-stack" }
+horizon-theme = { path = "../horizon-theme" }
+starexx-account = { path = "../starexx-account" }
+horizon-prepare = { path = "../horizon-prepare" }
 horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
 horizon-engine-slots = { path = "../horizon-engine-slots" }
 horizon-hooks = { path = "../horizon-hooks" }
@@ -169,9 +172,6 @@ tempfile = "3"
 mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api", features = ["testing"] }
 mod_api = { package = "horizon-mod-vocab", path = "../horizon-mod-vocab", features = ["testing"] }
 # ui_theme's unit tests draw text in the design system's fonts.
-horizon-theme = { path = "../horizon-theme" }
-starexx-account = { path = "../starexx-account" }
-horizon-prepare = { path = "../horizon-prepare" }
 # dialog_screen's unit tests switch the text direction in a language only their thread sees.
 horizon-client-core = { path = "../horizon-client-core", features = ["test-language-publication"] }
 horizon-client-render = { path = "../horizon-client-render", features = ["test-support"] }

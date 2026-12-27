@@ -3,10 +3,19 @@
 //! throttling, the render distance and the graphics backend, in a panel at the top left. The
 //! same numbers are `horizon-ctl perf`'s reply.
 use crate::{
-    perf_overlay::FrameSummary,
     system_stats::{SystemSample, thermal_name},
     ui_theme::{Face, Ui, color},
 };
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameSummary {
+    pub fps: f32,
+    pub frame_ms: f32,
+    pub worst_ms: f32,
+    pub low_1pct_fps: f32,
+    pub cpu_ms: f32,
+    pub gpu_ms: f32,
+}
 use serde_json::{Value, json};
 
 /// The game's side of the numbers, gathered each frame (game/perf.rs).

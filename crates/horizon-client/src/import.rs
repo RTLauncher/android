@@ -226,14 +226,7 @@ pub fn install(path: &Path, name: &str, places: &Places) -> Result<Installed, St
             )
         }
         Kind::NativeMod => {
-            // Either format: the registry's `horizon-native.json` bundle or a flat package.
-            let bundle = horizon_mod_package::index::native::Any::read(path)
-                .map_err(|e| format!("{name} can't be added: {e}"))?;
-            let id = bundle.id().to_owned();
-            let dir = crate::logging::other_dir(&places.game).join("native-mods");
-            fs::create_dir_all(&dir).map_err(fail)?;
-            copy_file(path, &dir.join(format!("{id}.hnmod"))).map_err(fail)?;
-            format!("Native mod \"{id}\" added")
+            return Err("RTLauncher does not support native mods.".into());
         }
         Kind::GpuDriver => {
             let driver = crate::gpu_drivers::install_from_zip(path, &title)

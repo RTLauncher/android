@@ -2174,3 +2174,39 @@ pub fn bow_power(ticks: u32) -> f32 {
 
 #[cfg(test)]
 mod tests;
+
+/// How the left stick is sent to a server (Android/touch).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerStick {
+    /// Its own speed and angle: for servers that do not check moves.
+    #[default]
+    Analog,
+    /// Any angle at full speed, by turning the rotation the server sees toward it.
+    Free,
+    /// The keys of its nearest of the eight directions, at full speed.
+    Keys,
+}
+impl ServerStick {
+    pub const ALL: [ServerStick; 3] = [ServerStick::Analog, ServerStick::Free, ServerStick::Keys];
+    pub fn name(self) -> &'static str {
+        match self {
+            ServerStick::Analog => "analog",
+            ServerStick::Free => "free",
+            ServerStick::Keys => "keys",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.name() == s.trim())
+            .unwrap_or_default()
+    }
+    /// The lang key of its name (`horizon.server_stick.*`).
+    pub fn lang_key(self) -> String {
+        format!("horizon.server_stick.{}", self.name())
+    }
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}

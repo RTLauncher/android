@@ -114,6 +114,16 @@ pub fn helper_clipboard_contents(clipboard: &str) -> String {
     strip_formatting(&clipboard.replace('\r', ""))
 }
 
+/// The platform's clipboard (Android's, through the activity).
+pub type PlatformClipboard = (fn() -> Option<String>, fn(&str) -> bool);
+
+static PLATFORM: std::sync::OnceLock<PlatformClipboard> = std::sync::OnceLock::new();
+
+/// Use the platform's clipboard in place of the system's (arboard has no Android backend).
+pub fn set_platform(clipboard: PlatformClipboard) {
+    let _ = PLATFORM.set(clipboard);
+}
+
 /// A clipboard: the system's, or an in-memory one in tests.
 pub trait Clipboard {
     /// `KeyboardHandler.getClipboard`: empty when there is no text.
@@ -153,7 +163,11 @@ impl SystemClipboard {
     /// `KeyboardHandler.getClipboard`: empty when there is no text.
     pub fn text(&self) -> String {
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        return self.copied().unwrap_or_default();
+        return PLATFORM
+            .get()
+            .and_then(|(get, _)| get())
+            .or_else(|| self.copied())
+            .unwrap_or_default();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let mut system = self.system();
@@ -177,6 +191,10 @@ impl SystemClipboard {
             return;
         }
         *self.copied.borrow_mut() = Some(text.to_owned());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if let Some((_, set)) = PLATFORM.get() {
+            let _ = set(text);
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let mut system = self.system();
