@@ -220,6 +220,18 @@ impl Game<'_> {
         )
     }
 
+    /// Rebase the interface origin when the menu opens, closes, or changes size.
+    pub(super) fn sync_interface_cursor(&mut self, size: [u32; 2]) {
+        #[cfg(target_os = "android")]
+        {
+            let full = HudBatch::new(size, self.settings.gui_scale_inputs());
+            let [x, y, _, _] = self.interface_insets(&full);
+            self.interface_origin = [x, y];
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = size;
+    }
+
     pub(in crate::game) fn interface_origin(&self) -> [f32; 2] {
         self.interface_origin
     }

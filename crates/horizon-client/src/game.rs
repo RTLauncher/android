@@ -13136,7 +13136,7 @@ pub(crate) fn run_with(
         if !options.offscreen && !synchronous_startup(&options) {
             log::info!("Horizon: Android setup needed: {error}");
             let settings = Settings::load(&Game::options_path());
-            return resource_load::run_loading_with_failure(
+            return resource_loader::run_loading_with_failure(
                 options,
                 settings,
                 vanilla_root,
