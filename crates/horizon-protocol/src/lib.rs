@@ -38,7 +38,7 @@ pub mod player_displacement;
 pub mod quiet;
 pub mod registry;
 mod resolver;
-pub use resolver::server_redirect;
+pub use resolver::{server_redirect, set_name_servers};
 
 /// Resolves a Minecraft server host to socket addresses, including named or numeric IPv6 scopes.
 /// Status pings use this without performing an SRV lookup.
