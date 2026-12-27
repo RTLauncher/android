@@ -508,6 +508,14 @@ impl Floods {
 
 static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();
 
+static CONSOLE: std::sync::OnceLock<fn(log::Level, &str)> = std::sync::OnceLock::new();
+
+/// Prints messages with `console` from now on (before `init`).
+pub fn set_console(console: fn(log::Level, &str)) {
+    let _ = CONSOLE.set(console);
+}
+
+
 /// The most lines the tap keeps between two drains (`take_tapped`); later lines are counted in
 /// `TappedBatch::dropped` while still written to the log.
 pub const TAP_LINES: usize = 4096;
@@ -679,7 +687,10 @@ impl log::Log for Logger {
             }
             _ => {}
         }
-        let stderr = horizon.then(|| message.clone());
+        if let Some(console) = CONSOLE.get() {
+            console(level, &message);
+        }
+        let stderr = if CONSOLE.get().is_some() { None } else { horizon.then(|| message.clone()) };
         tap(thread, level, &message);
         self.send(thread, level, &message, stderr);
         if gate == Gate::Last {

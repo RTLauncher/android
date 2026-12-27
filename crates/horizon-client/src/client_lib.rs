@@ -39,7 +39,7 @@ mod test_cwd_isolation {
 }
 pub use horizon_client_perf::{client_perf, perf_net, perf_overlay, profiler_chart, server_perf};
 pub use horizon_client_render::{
-    assets, atlas_sources, audio, auth, autotune, ban_notice, bidi, biome, block_edit,
+    assets, system_stats, own_skin, own_buttons, gpu_drivers, elyby, atlas_sources, audio, auth, autotune, ban_notice, bidi, biome, block_edit,
     block_entities, block_entity_anim, block_entity_render, block_sprites, block_states,
     border_render, breaking, brewing, camera, chat, chunk, chunk_map, cit, cit_armor, cit_assets,
     cit_glint, client_resources, clouds, collisions, command_block, containers, controller_ui,
@@ -60,6 +60,24 @@ pub use horizon_client_render::{
     worldborder, zip,
 };
 pub mod attack_strength;
+pub mod accounts;
+pub mod bedrock_touch;
+pub use horizon_client_render::{android_controls, android_display, keypad};
+pub mod android_control_assets;
+pub mod android_control_keyboard;
+pub mod android_control_text;
+pub mod android_control_theme;
+pub mod android_control_ui;
+pub mod import;
+pub mod platform;
+pub mod preparer;
+pub mod starexx_mod_api;
+pub mod starexx_releases;
+pub mod starexx_store;
+pub mod stats_overlay;
+pub mod stick_memory;
+pub mod touch;
+pub use horizon_client_input::input_mode;
 pub mod attribute_updates;
 pub mod auto_jump;
 pub mod banner;

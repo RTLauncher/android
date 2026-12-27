@@ -798,6 +798,7 @@ fn shader_loop_proofs() {
 pub(crate) mod animate;
 pub mod api_trial;
 mod arena;
+pub mod boot;
 pub mod capture;
 mod celestial;
 mod census;

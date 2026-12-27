@@ -56,3 +56,7 @@ mod test_cwd_isolation {
         );
     }
 }
+
+pub mod diagnostics;
+
+pub mod performance;
