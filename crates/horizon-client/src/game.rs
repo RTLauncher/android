@@ -13132,6 +13132,20 @@ pub(crate) fn run_with(
         &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
     );
     if let Some(error) = missing_resources(&vanilla_root, horizon_hooks::engine::get_the_game()) {
+        #[cfg(target_os = "android")]
+        if !options.offscreen && !synchronous_startup(&options) {
+            log::info!("Horizon: Android setup needed: {error}");
+            let settings = Settings::load(&Game::options_path());
+            return resource_load::run_loading_with_failure(
+                options,
+                settings,
+                vanilla_root,
+                None,
+                started,
+                Some(error),
+                true,
+            );
+        }
         // The game build started by hand (the release's zip), not by the
         // launcher: a window says where to get it. Scripts and servers get
         // the error.
@@ -13164,66 +13178,7 @@ pub(crate) fn run_with(
         early_settings.device_loss_proof =
             horizon_client::gfx::safe_start::take(dir, &mut early_settings.horizon);
     }
-    let disabled = early_settings.mods.effective_disabled(&options.mods.native);
-    options.mods.capture_code_switches(&disabled);
-    options
-        .mods
-        .select(&std::env::current_dir()?, &early_settings.mods.enabled);
-    let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);
-    horizon_client::spans::startup::tick("mods.packages");
-    api_values::install_packages(options.mods.native.packages(), &options.mods.selected)?;
-    horizon_client::spans::startup::tick("mods.registration_data");
-    mods::install_registration_data(&vanilla_root)?;
-    horizon_engine_slots::seal().expect("engine registration seals once at startup");
-    mod_phase.advance(mod_api::__private::ModPhase::Registration)?;
-    horizon_client::spans::startup::tick("mods.parts");
-    crate::game::part_admission::admit_parts(mod_api::__private::mods())?;
-    // The structure types those mods registered, handed to the engine before
-    // any world opens, as its StructureRegistry reads them.
-    if horizon_world::worldgen::structure::mod_types::install_mod_structure_types(
-        native_structure_types::installed_structure_types(),
-    )
-    .is_err()
-    {
-        log::warn!("Mod structure types already installed; keeping the first table");
-    }
-    native_structure_types::install_candidate_selectors();
-    native_structure_placement_types::install();
-    // The levels they registered, below the data packs of every world opened.
-    if horizon_world::worldgen::overrides::install_mod_dimensions(
-        native_dimensions::installed_dimensions(),
-    )
-    .is_err()
-    {
-        log::warn!("Mod dimensions already installed; keeping the first table");
-    }
-    // Their chunk generators, biome sources, density functions, feature types,
-    // and custom holder-set kinds, which data packs name.
-    native_chunk_generator::install();
-    native_biome_source::install();
-    native_density_function::install();
-    native_feature_types::install();
-    native_placement_modifier_types::install();
-    native_holder_set_kinds::install();
-    native_serverbound_packets::warn_unknown_packet_ids();
-    horizon_client::spans::startup::tick("mods.components");
-    mods::register_components(&vanilla_root)?;
-    mods::register_standalone_models(options.execution_role);
-    mods::register_layer_definitions(options.execution_role, &vanilla_root);
-    mods::register_debug_entries(options.execution_role);
-    mods::register_gui_layers(options.execution_role);
-    mods::register_map_decoration_types();
-    mods::register_range_select_item_model_properties(options.execution_role);
-    mods::register_select_item_model_properties(options.execution_role);
-    horizon_client::spans::startup::tick("mods.resource_sources");
-    mods::register_resource_sources(options.execution_role);
-    mods::register_enchantment_damage_effects();
-    mods::register_client_presentations(options.execution_role);
-    mods::register_meshing(options.execution_role);
-    mods::register_particles(options.execution_role);
-    horizon_client::spans::startup::tick("mods.freeze");
-    mods::freeze_declarations()?;
-    mod_phase.advance(mod_api::__private::ModPhase::Setup)?;
+    install_mods_after_resources(&mut options, &vanilla_root, &early_settings)?;
     if let Some(convert) = options.convert.as_ref() {
         return world_convert::run(&vanilla_root, &options, convert);
     }
@@ -14161,4 +14116,72 @@ mod device_recovery_tests {
         assert_eq!(calls, vec![GraphicsApi::Dx12, GraphicsApi::Dx12]);
         assert_eq!(sleeps, vec![Duration::from_millis(10)]);
     }
+}
+
+pub(super) fn install_mods_after_resources(
+    options: &mut Options,
+    vanilla_root: &std::path::Path,
+    early_settings: &Settings,
+) -> Result<()> {
+    let disabled = early_settings.mods.effective_disabled(&options.mods.native);
+    options.mods.capture_code_switches(&disabled);
+    options
+        .mods
+        .select(&std::env::current_dir()?, &early_settings.mods.enabled);
+    let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);
+    horizon_client::spans::startup::tick("mods.packages");
+    api_values::install_packages(options.mods.native.packages(), &options.mods.selected)?;
+    horizon_client::spans::startup::tick("mods.registration_data");
+    mods::install_registration_data(&vanilla_root)?;
+    horizon_engine_slots::seal().expect("engine registration seals once at startup");
+    mod_phase.advance(mod_api::__private::ModPhase::Registration)?;
+    horizon_client::spans::startup::tick("mods.parts");
+    crate::game::part_admission::admit_parts(mod_api::__private::mods())?;
+    // The structure types those mods registered, handed to the engine before
+    // any world opens, as its StructureRegistry reads them.
+    if horizon_world::worldgen::structure::mod_types::install_mod_structure_types(
+        native_structure_types::installed_structure_types(),
+    )
+    .is_err()
+    {
+        log::warn!("Mod structure types already installed; keeping the first table");
+    }
+    native_structure_types::install_candidate_selectors();
+    native_structure_placement_types::install();
+    // The levels they registered, below the data packs of every world opened.
+    if horizon_world::worldgen::overrides::install_mod_dimensions(
+        native_dimensions::installed_dimensions(),
+    )
+    .is_err()
+    {
+        log::warn!("Mod dimensions already installed; keeping the first table");
+    }
+    // Their chunk generators, biome sources, density functions, feature types,
+    // and custom holder-set kinds, which data packs name.
+    native_chunk_generator::install();
+    native_biome_source::install();
+    native_density_function::install();
+    native_feature_types::install();
+    native_placement_modifier_types::install();
+    native_holder_set_kinds::install();
+    native_serverbound_packets::warn_unknown_packet_ids();
+    horizon_client::spans::startup::tick("mods.components");
+    mods::register_components(&vanilla_root)?;
+    mods::register_standalone_models(options.execution_role);
+    mods::register_layer_definitions(options.execution_role, &vanilla_root);
+    mods::register_debug_entries(options.execution_role);
+    mods::register_gui_layers(options.execution_role);
+    mods::register_map_decoration_types();
+    mods::register_range_select_item_model_properties(options.execution_role);
+    mods::register_select_item_model_properties(options.execution_role);
+    horizon_client::spans::startup::tick("mods.resource_sources");
+    mods::register_resource_sources(options.execution_role);
+    mods::register_enchantment_damage_effects();
+    mods::register_client_presentations(options.execution_role);
+    mods::register_meshing(options.execution_role);
+    mods::register_particles(options.execution_role);
+    horizon_client::spans::startup::tick("mods.freeze");
+    mods::freeze_declarations()?;
+    mod_phase.advance(mod_api::__private::ModPhase::Setup)?;
+    Ok(())
 }

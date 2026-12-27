@@ -46,6 +46,8 @@ impl Game<'_> {
         batch
     }
     pub(super) fn hud_into(&mut self, size: [u32; 2], batch: &mut HudBatch) {
+        #[cfg(target_os = "android")]
+        self.sync_interface_cursor(size);
         // Off a world (title, options, Win, a prompt before joining) the HUD shows nothing to
         // keep clear of; `hud_layers_into` fills it in once the world's HUD draws.
         let gui = Self::gui_metrics(size, self.settings.gui_scale_inputs());
@@ -84,6 +86,12 @@ impl Game<'_> {
         self.frame_graph
             .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
         self.draw_pad_over_hud(batch);
+        self.draw_touch(batch);
+        #[cfg(target_os = "android")]
+        {
+            self.draw_files_offer(batch);
+            self.draw_update_offer(batch);
+        }
     }
     #[cfg(test)]
     pub(super) fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {

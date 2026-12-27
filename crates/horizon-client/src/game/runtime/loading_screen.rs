@@ -101,6 +101,7 @@ pub(super) struct Loading {
     pub(super) device_recoveries: u8,
     pub(super) error: Option<Box<dyn std::error::Error>>,
     pub(super) failure: Option<String>,
+    pub(super) mods_pending: bool,
     pub(super) setup: setup::Setup,
     pub(super) imports: imports::Imports,
 }
@@ -171,6 +172,27 @@ fn create_window(
 impl Loading {
     /// Retry loading resources after setup or import.
     pub(super) fn retry(&mut self) -> Result<()> {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        let mut options = self.options.take().ok_or("loading already finished")?;
+        if self.mods_pending {
+            crate::game::install_mods_after_resources(&mut options, &self.vanilla_root, &self.settings)?;
+            self.mods_pending = false;
+        }
+        let (receiver, handle) = startup_menu::spawn_loader(
+            &options,
+            &self.settings,
+            mods::LoadRole::startup(options.execution_role),
+            &self.vanilla_root,
+            self.started,
+            &self.progress,
+        )?;
+        self.options = Some(options);
+        self.receiver = receiver;
+        self.handle = Some(handle);
+        self.loaded = None;
+        self.delivered = false;
         self.failure = None;
         Ok(())
     }
@@ -341,6 +363,26 @@ impl Loading {
         if self.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
+        #[cfg(target_os = "android")]
+        if self.onboarding_input(&event) {
+            return;
+        }
+        if self.failure.is_some()
+            && !self.menu.options_open
+            && let WindowEvent::KeyboardInput { event, .. } = &event
+            && self.setup_key_event(event)
+        {
+            return;
+        }
+        if self.failure.is_some()
+            && !self.menu.options_open
+            && let WindowEvent::Touch(touch) = &event
+        {
+            if horizon_client::platform::registered() {
+                self.setup_touch(touch);
+            }
+            return;
+        }
         follow_keymap(&mut event);
         if let Err(error) = self.menu_event(event_loop, event) {
             self.error = Some(error);
@@ -508,6 +550,29 @@ impl Loading {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
+        if self.setup.onboarding_visible() {
+            #[cfg(target_os = "android")]
+            if self.finish_saved_onboarding() {
+                return;
+            }
+            if !self.shown && let Some(w) = &self.window {
+                w.request_redraw();
+            }
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        if self.failure.is_some() {
+            if horizon_client::platform::registered() {
+                self.poll_setup();
+            }
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + self.setup.frame(self.menu.options_open),
+            ));
+            return;
+        }
         if let Err(error) = self
             .poll_menu_resources()
             .and_then(|()| self.recover_device(event_loop))
@@ -550,7 +615,13 @@ impl Loading {
             return;
         };
         let mut batch = HudBatch::new(size, self.settings.gui_scale_inputs());
-        self.draw_menu(&mut batch);
+        if self.setup.onboarding_visible() || self.setup.starting {
+            self.draw_setup(&mut batch, "");
+        } else if let Some(failure) = &self.failure {
+            self.draw_setup(&mut batch, failure);
+        } else {
+            self.draw_menu(&mut batch);
+        }
         self.menu.frame_drawn((batch.width, batch.height));
         let mut frame = loading_frame(&batch);
         frame.yaw = self.panorama_rotation.update(
@@ -798,7 +869,14 @@ impl ApplicationHandler for App {
                     loading.loaded.take()
                 } {
                     None => Step::Waiting,
-                    Some(Err(e)) => Step::Failed(e.into()),
+                    Some(Err(e)) => {
+                        if cfg!(target_os = "android") {
+                            loading.failure = Some(e);
+                            Step::Waiting
+                        } else {
+                            Step::Failed(e.into())
+                        }
+                    }
                     Some(Ok(loaded)) => match loading.finish(loaded) {
                         Ok(Some(game)) => Step::Ready(game),
                         Ok(None) => Step::Done,

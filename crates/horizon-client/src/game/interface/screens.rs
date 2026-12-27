@@ -154,12 +154,14 @@ fn pause_buttons(
     remote: bool,
     links: bool,
     additions: bool,
+    show_mods: bool,
     rows: &[(&'static str, u8)],
 ) -> Vec<(f32, f32, f32, &'static str, u8, bool)> {
     let row3 = links || additions;
     let extra = u8::from(row3) + rows.len() as u8;
-    let (x0, y0) = pause_grid(w, h, extra);
+    let (x0, y0) = pause_grid(w, h, extra + u8::from(show_mods));
     let down = 24.0 * f32::from(extra);
+    let mods_shift = if show_mods { 24.0 } else { 0.0 };
     let mut v = vec![
         (x0 + 4.0, y0 + 50.0, 204.0, "menu.returnToGame", 0, true),
         (x0 + 4.0, y0 + 74.0, 98.0, "gui.advancements", 4, true),
@@ -177,11 +179,14 @@ fn pause_buttons(
         let y = y0 + 122.0 + 24.0 * (f32::from(u8::from(row3)) + k as f32);
         v.push((x0 + 4.0, y, 204.0, key, id, true));
     }
+    if show_mods {
+        v.push((x0 + 4.0, y0 + 122.0 + down, 204.0, "horizon.pages.mods", 16, true));
+    }
     v.extend([
-        (x0 + 4.0, y0 + 122.0 + down, 98.0, "menu.options", 1, true),
+        (x0 + 4.0, y0 + 122.0 + down + mods_shift, 98.0, "menu.options", 1, true),
         (
             x0 + 110.0,
-            y0 + 122.0 + down,
+            y0 + 122.0 + down + mods_shift,
             98.0,
             "options.worldOptions.button",
             9,
@@ -189,7 +194,7 @@ fn pause_buttons(
         ),
         (
             x0 + 4.0,
-            y0 + 146.0 + down,
+            y0 + 146.0 + down + mods_shift,
             204.0,
             if remote {
                 "menu.disconnect"
@@ -392,6 +397,7 @@ impl Game<'_> {
             remote: self.external_server(),
             links: !self.server_links().is_empty(),
             additions: self.pause_screen_additions().is_some(),
+            mods_button: self.settings.touch.show_mods_button,
             rows: self.pause_rows().collect(),
         }
     }
@@ -399,6 +405,7 @@ impl Game<'_> {
         old.remote == self.external_server()
             && old.links == !self.server_links().is_empty()
             && old.additions == self.pause_screen_additions().is_some()
+            && old.mods_button == self.settings.touch.show_mods_button
             && self.pause_rows().eq(old.rows.iter().copied())
     }
     /// The pause menu's widgets for a `ScreenBuild` at `(w, h)`: the buttons
@@ -417,6 +424,7 @@ impl Game<'_> {
                 inputs.remote,
                 inputs.links,
                 inputs.additions,
+                inputs.mods_button,
                 &inputs.rows,
             ),
             icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
@@ -523,6 +531,7 @@ impl Game<'_> {
             let hover = active && (ui::hovered(cursor, x, y, bw, 20.0) || is_focused);
             let label = match (id, &additions) {
                 (14, Some((label, _))) => label.clone(),
+                (16, _) => Text::literal("Mods..."),
                 _ => Text::translate(key, &[]),
             };
             let agent_id = pause_button_agent_id(key, id);
@@ -625,6 +634,7 @@ impl Game<'_> {
                 self.capture(true);
             }
             1 => self.open_options(false),
+            16 => self.open_options_at(false, horizon_client::options_ui::Page::Mods),
             3 => self.open_stats(),
             4 => self.open_advancements(true),
             9 => self.open_world_options(),

@@ -3279,7 +3279,7 @@ impl OptionsUi {
                 ));
                 rows.push(Row::Buttons(
                     self.extra_button(s, crate::extras::Item::ReproKeys),
-                    None,
+                    Some(self.extra_button(s, crate::extras::Item::NoAi)),
                 ));
                 rows.extend(self.agent_status.iter().cloned().map(Row::Note));
                 rows

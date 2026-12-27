@@ -395,18 +395,35 @@ pub(super) fn run_loading(
     pack_error: Option<String>,
     started: Instant,
 ) -> Result<()> {
+    run_loading_with_failure(options, settings, vanilla_root, pack_error, started, None, false)
+}
+
+pub(super) fn run_loading_with_failure(
+    options: Options,
+    settings: Settings,
+    vanilla_root: PathBuf,
+    pack_error: Option<String>,
+    started: Instant,
+    initial_failure: Option<String>,
+    mods_pending: bool,
+) -> Result<()> {
     let progress = Progress::new();
     // The loading screen's renderer opens beside the loader: its block textures are planned
     // for that GPU's sprite arrays.
     horizon_client::gfx::expect_adapter();
-    let (receiver, loader) = startup_menu::spawn_loader(
-        &options,
-        &settings,
-        mods::LoadRole::startup(options.execution_role),
-        &vanilla_root,
-        started,
-        &progress,
-    )?;
+    let (receiver, loader) = if initial_failure.is_some() {
+        (std::sync::mpsc::channel().1, None)
+    } else {
+        let (receiver, loader) = startup_menu::spawn_loader(
+            &options,
+            &settings,
+            mods::LoadRole::startup(options.execution_role),
+            &vanilla_root,
+            started,
+            &progress,
+        )?;
+        (receiver, Some(loader))
+    };
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;
     let loading = Loading {
         window: None,
@@ -425,14 +442,15 @@ pub(super) fn run_loading(
         receiver,
         loaded: None,
         delivered: false,
-        handle: Some(loader),
+        handle: loader,
         shown: false,
         ui_at: None,
         title_drawn: false,
         menu,
         device_recoveries: 0,
         error: None,
-        failure: None,
+        failure: initial_failure,
+        mods_pending,
         imports: Default::default(),
         setup: Default::default(),
     };

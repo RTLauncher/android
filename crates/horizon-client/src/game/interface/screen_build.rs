@@ -144,6 +144,7 @@ pub(super) struct PauseInputs {
     pub(super) remote: bool,
     pub(super) links: bool,
     pub(super) additions: bool,
+    pub(super) mods_button: bool,
     pub(super) rows: Vec<(&'static str, u8)>,
 }
 

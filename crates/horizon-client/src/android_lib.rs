@@ -65,7 +65,7 @@ fn install_platform() -> Result<(), String> {
 fn start(startup: horizon_client::entry::Startup) {
     horizon_client::entry::start(
         horizon_mod_package::runtime::Runtime::default(),
-        |_native, _launch| (Default::default(), ()),
+        |_native, _launch| (horizon_mod_package::selection::StartupPackages::read(&[]), ()),
         horizon_client::entry::CodeRuntime {
             refusal: |_| None,
             startup_refused: |_| false,

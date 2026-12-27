@@ -306,6 +306,16 @@ impl Game<'_> {
                 Unclaimed::Passes => {}
             }
         }
+        #[cfg(target_os = "android")]
+        self.sync_interface_cursor(self.touch_size());
+        if self.touch_event(event_loop, id, &event) {
+            return;
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = &event
+            && self.touch_back_key(event)
+        {
+            return;
+        }
         follow_keymap(&mut event);
         // The button as reported, before Ctrl-click emulation swaps it: the
         // physical-input queries read this, and it is kept current even for
@@ -555,6 +565,14 @@ impl Game<'_> {
             return;
         }
         self.flush_dropped_files();
+        #[cfg(target_os = "android")]
+        self.android_input_frame(event_loop);
+        self.touch_frame(event_loop);
+        #[cfg(target_os = "android")]
+        {
+            self.poll_files_offer();
+            self.poll_update_offer();
+        }
         self.input_frame();
         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
         self.settle_after_run(event_loop);
@@ -715,6 +733,9 @@ impl ApplicationHandler for Game<'_> {
 
     #[cfg(target_os = "android")]
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        crate::diagnostics::heartbeat("suspended", || serde_json::json!({}));
+        crate::diagnostics::request_flush();
+        self.touch_release_all();
         if self.window.is_some() {
             self.pause_for_android_suspend();
             self.window = None;
