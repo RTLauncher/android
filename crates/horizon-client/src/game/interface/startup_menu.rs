@@ -14,7 +14,7 @@ use winit::{event::KeyEvent, keyboard::ModifiersState};
 pub(super) struct StartupMenu {
     title: Option<Title>,
     options: OptionsUi,
-    options_open: bool,
+    pub(super) options_open: bool,
     /// The credits from Credits & Attribution, and their last frame.
     win: Option<(horizon_client::win_screen::WinScreen, Instant)>,
     root: PathBuf,
