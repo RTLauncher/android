@@ -115,11 +115,11 @@ jobs:
           save-if: true
 
       - name: Check horizon-android (arm64-v8a)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
           set +e
-          cargo ndk -t arm64-v8a --platform 26 check -p horizon-android --message-format=short > check-raw.txt 2>&1
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 26 check -p horizon-android --keep-going --message-format=short > check-raw.txt 2>&1
           RC=$?
           echo "CARGO_CHECK_RC=$RC" > check-errors.txt
           grep -E "^(error|.*: error(\[|:))" check-raw.txt | head -n 500 >> check-errors.txt || true
