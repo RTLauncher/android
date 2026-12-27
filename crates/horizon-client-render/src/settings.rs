@@ -153,6 +153,7 @@ pub fn source_volume(i: usize) -> f32 {
 pub struct Settings {
     pub touch: crate::android_controls::Settings,
     pub keypad: crate::keypad::Settings,
+    pub custom_buttons: Vec<CustomButton>,
     /// Degrees, 30..=110 (options.txt stores (fov - 70) / 40).
     pub fov: f32,
     /// Chunks, 2..=32.
@@ -283,6 +284,7 @@ impl Default for Settings {
         Self {
             touch: crate::android_controls::Settings::default(),
             keypad: crate::keypad::Settings::default(),
+            custom_buttons: Vec::new(),
             fov: 70.0,
             render_distance: 12,
             simulation_distance: 12,
@@ -512,6 +514,7 @@ impl Settings {
                 Self {
                     touch: touch.clone(),
                     keypad: keypad.clone(),
+                    custom_buttons: Vec::new(),
                     horizon,
                     controller,
                     extras,
@@ -522,6 +525,7 @@ impl Settings {
             Err(_) => Self {
                 touch,
                 keypad,
+                custom_buttons: Vec::new(),
                 horizon,
                 controller,
                 extras,
@@ -601,6 +605,7 @@ impl Settings {
         Self {
             touch: crate::android_controls::Settings::default(),
             keypad: crate::keypad::Settings::default(),
+            custom_buttons: Vec::new(),
             fov: f.int("fov") as f32,
             render_distance: f.int("renderDistance"),
             simulation_distance: f.int("simulationDistance"),

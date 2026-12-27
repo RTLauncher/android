@@ -520,13 +520,13 @@ impl Game<'_> {
         if self.mobile_controls_enabled() {
             // The port tracks its finger/virtual mouse in TouchUi; release clears direct-touch
             // hover there. The legacy touch.pointer is always idle in this path.
-            return self.cursor;
+            return self.cursor.input();
         }
         if self.touch_shown() && !self.touch.pointer.down() {
             ui.drop_pointer_focus();
             return (-10_000.0, -10_000.0);
         }
-        self.cursor
+        self.cursor.input()
     }
 
     /// The player plays with a touch screen: a touch was seen, and on Android no keyboard, mouse
@@ -1176,7 +1176,7 @@ impl Game<'_> {
 
     #[cfg(target_os = "android")]
     pub(super) fn touch_field_click(&mut self) {
-        self.touch.field_tap = Some([self.cursor.0, self.cursor.1]);
+        self.touch.field_tap = Some([self.cursor.position.0 as f32, self.cursor.position.1 as f32]);
     }
 
     /// Use the widget's focus report, not a list of screen names. Called after GUI drawing,
@@ -1241,7 +1241,7 @@ impl Game<'_> {
     /// Whether the cursor (where a tap just landed) is on the text field shown now; None where
     /// the field's place is not known.
     pub(super) fn on_text_field(&mut self) -> Option<bool> {
-        let (size, cursor) = (self.gui_size(), self.cursor);
+        let (size, cursor) = (self.gui_size(), self.cursor.input());
         let inside = |r: [f32; 4]| {
             cursor.0 >= r[0] && cursor.0 < r[0] + r[2] && cursor.1 >= r[1] && cursor.1 < r[1] + r[3]
         };

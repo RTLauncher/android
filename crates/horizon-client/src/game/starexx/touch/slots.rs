@@ -820,7 +820,7 @@ impl Game<'_> {
         // Keep `self.cursor` untouched during draw so the slot highlight and tooltip never
         // oscillate across frames or stack a duplicate tooltip over the inventory's own.
         let already_hovered =
-            (self.cursor.0 - (x + 8.0)).abs() <= 8.0 && (self.cursor.1 - (y + 8.0)).abs() <= 8.0;
+            (self.cursor.position.0 as f32 - (x + 8.0)).abs() <= 8.0 && (self.cursor.position.1 as f32 - (y + 8.0)).abs() <= 8.0;
         if !already_hovered {
             let lines = self.stack_tooltip(&stack);
             self.draw_tooltip_lines(batch, &lines, x + 8.0, y + 8.0);

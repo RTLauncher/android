@@ -338,7 +338,7 @@ impl Game<'_> {
             ui::draw_pointer(
                 b,
                 &self.gui.atlas,
-                (self.cursor.0 + x, self.cursor.1 + y),
+                (self.cursor.position.0 as f32 + x, self.cursor.position.1 as f32 + y),
                 tc.settings.virtual_mouse_pointer_scale,
             );
         }
@@ -516,9 +516,9 @@ impl Game<'_> {
                 .virtual_mouse_sensitivity
                 .clamp(0.25, 4.);
             self.cursor = (
-                (self.cursor.0 + delta[0] * b.width * speed).clamp(0., b.width),
-                (self.cursor.1 + delta[1] * b.height * speed).clamp(0., b.height),
-            );
+                (self.cursor.position.0 as f32 + delta[0] * b.width * speed).clamp(0., b.width),
+                (self.cursor.position.1 as f32 + delta[1] * b.height * speed).clamp(0., b.height),
+            ).into();
         }
         if turn != [0., 0.] {
             self.tutorial.mouse(turn[0] as f64, turn[1] as f64);
@@ -1162,9 +1162,9 @@ impl Game<'_> {
         }
         self.mobile.ui.virtual_mouse = true;
         if let Some(b) = self.gui_batch() {
-            self.mobile
-                .ui
-                .sync_viewport_cursor(&mut self.cursor, [b.width, b.height]);
+            let mut p = self.cursor.input();
+            self.mobile.ui.sync_viewport_cursor(&mut p, [b.width, b.height]);
+            self.cursor = p.into();
         }
     }
 
@@ -1173,9 +1173,9 @@ impl Game<'_> {
         self.mobile.ui.pointer_off = !self.mobile.controls.settings.virtual_mouse_enabled;
         let in_menu = self.pad_in_menu();
         if let Some(b) = self.gui_batch() {
-            self.mobile
-                .ui
-                .sync_viewport_cursor(&mut self.cursor, [b.width, b.height]);
+            let mut p = self.cursor.input();
+            self.mobile.ui.sync_viewport_cursor(&mut p, [b.width, b.height]);
+            self.cursor = p.into();
         }
         let want = self.mobile.ui.compute_virtual_mouse_visibility(
             &self.mobile.controls,
@@ -1590,7 +1590,7 @@ impl Game<'_> {
     fn android_menu_touch_release(&mut self, phase: TouchPhase) {
         if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
             self.ui.options.release_touch_focus();
-            self.cursor = (-1., -1.);
+            self.cursor = (-1., -1.).into();
         }
     }
     pub(super) fn android_menu_touch(
@@ -1746,12 +1746,12 @@ impl Game<'_> {
             t.id,
             [t.location.x as f32 / b.scale, t.location.y as f32 / b.scale],
             t.phase,
-            [self.cursor.0, self.cursor.1],
+            [self.cursor.position.0 as f32, self.cursor.position.1 as f32],
             [b.width, b.height],
             self.mobile.controls.settings.virtual_mouse_sensitivity,
             !self.mobile.ui.mouse_held(),
         );
-        self.cursor = (position[0], position[1]);
+        self.cursor = (position[0], position[1]).into();
         self.handle_window_event(
             events,
             id,

@@ -2015,6 +2015,17 @@ pub struct OptionsUi {
     rev: u64,
     /// The page's layout at `layout_key`: shared by the drawing, the hit
     /// tests and the scroll, so all three read the same rectangles.
+    pub diagnostics_status: Vec<String>,
+    pub perf_lab: Vec<String>,
+    pub perf_lab_notes: Vec<String>,
+    pub skin_cloud: crate::own_skin::Cloud,
+    pub wardrobe_capes: Vec<(String, String)>,
+    pub wardrobe_cape: crate::own_skin::CapeChoice,
+    pub wardrobe_skin_titles: std::collections::HashMap<String, String>,
+    pub wardrobe_account_capes: Option<Vec<AccountCape>>,
+    pending_account_cape: Option<Option<String>>,
+    wardrobe_sync_started: Option<Instant>,
+    pub wardrobe_account_busy: bool,
     layout_cache: Option<((f32, f32, u64, u32), std::sync::Arc<OptionsLayout>)>,
     /// How many layouts were made (the caching test).
     #[cfg(test)]
@@ -2099,6 +2110,17 @@ impl Default for OptionsUi {
             row_bands: Vec::new(),
             wide_extras: Vec::new(),
             rev: 0,
+            diagnostics_status: Vec::new(),
+            perf_lab: Vec::new(),
+            perf_lab_notes: Vec::new(),
+            skin_cloud: crate::own_skin::Cloud::default(),
+            wardrobe_capes: Vec::new(),
+            wardrobe_cape: crate::own_skin::CapeChoice::default(),
+            wardrobe_skin_titles: std::collections::HashMap::new(),
+            wardrobe_account_capes: None,
+            pending_account_cape: None,
+            wardrobe_sync_started: None,
+            wardrobe_account_busy: false,
             layout_cache: None,
             #[cfg(test)]
             layouts_built: 0,
@@ -10270,3 +10292,157 @@ fn preset_from_slider(v: f32) -> usize {
 mod graphics_tests;
 #[path = "options_ui_pages.rs"]
 pub(crate) mod pages;
+
+#[derive(Clone, Debug)]
+pub struct AccountCape {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FocusedText {
+    pub index: usize,
+    pub search: bool,
+    pub value: String,
+    pub selection: (usize, usize),
+    pub max: usize,
+}
+
+impl OptionsUi {
+    pub fn skin_warning(&mut self, _text: String) {}
+    pub fn refresh_skin_page(&mut self) {}
+    pub fn discard_wardrobe_changes(&mut self) {
+        self.wardrobe_sync_started = None;
+        self.pending_account_cape = None;
+    }
+    pub fn pending_account_cape(&self) -> Option<Option<&AccountCape>> {
+        match self.pending_account_cape.as_ref()? {
+            Some(id) => self
+                .wardrobe_account_capes
+                .as_ref()?
+                .iter()
+                .find(|cape| cape.id == *id)
+                .map(Some),
+            None => Some(None),
+        }
+    }
+    pub fn wardrobe_cape_saved(&mut self) {
+        self.pending_account_cape = None;
+    }
+    pub fn finish_wardrobe_save(
+        &mut self,
+        _settings: &mut Settings,
+        _result: Result<(), String>,
+    ) -> Vec<Event> {
+        self.wardrobe_sync_started = None;
+        Vec::new()
+    }
+    pub fn wardrobe_saving(&self) -> bool {
+        self.wardrobe_sync_started.is_some()
+    }
+    pub fn wardrobe_rotation(&self) -> f32 {
+        22.5
+    }
+    pub fn wardrobe_preview_rect(&self, _width: f32, _height: f32) -> Option<[f32; 4]> {
+        None
+    }
+    pub fn wardrobe_preview_at(&self, size: (f32, f32), cursor: (f32, f32)) -> bool {
+        self.wardrobe_preview_rect(size.0, size.1)
+            .is_some_and(|[x0, y0, x1, y1]| ui::hovered(cursor, x0, y0, x1 - x0, y1 - y0))
+    }
+    pub fn add_custom_button(&mut self, _s: &mut Settings) {}
+    pub fn painting(&self) -> bool {
+        false
+    }
+    pub fn import_button_image(&mut self, _width: u32, _height: u32, _rgba: &[u8]) {}
+    pub fn drop_pointer_focus(&mut self) {}
+    pub fn release_touch_focus(&mut self) {
+        self.drop_pointer_focus();
+    }
+    pub fn text_focused(&self) -> bool {
+        match self.page() {
+            Page::Language => self.language_search.focused,
+            Page::Packs => self
+                .pack_screen
+                .as_ref()
+                .is_some_and(|p| p.search_focused()),
+            _ => self.settings_search_active(),
+        }
+    }
+    pub fn text_field_at(&self, x: f32, y: f32) -> bool {
+        let on = |e: &ui::EditBox| {
+            e.focused && x >= e.x && x < e.x + e.width && y >= e.y && y < e.y + e.height
+        };
+        match self.page() {
+            Page::Language => on(&self.language_search),
+            Page::Packs => self.pack_screen.as_ref().is_some_and(|p| p.search_at(x, y)),
+            _ => self.settings_search_active() && on(&self.settings_search),
+        }
+    }
+    pub fn focused_text(&self) -> Option<FocusedText> {
+        if !self.text_focused() {
+            return None;
+        }
+        let edit = |e: &ui::EditBox| (e.value.clone(), (e.cursor, e.highlight), e.max_length);
+        let (index, (value, selection, max)) = match self.page() {
+            Page::Language => (0, edit(&self.language_search)),
+            Page::Packs => {
+                let s = self.pack_screen.as_ref()?.search_field();
+                (2, (s.value.clone(), (s.cursor, s.highlight), s.max_length))
+            }
+            _ => (1, edit(&self.settings_search)),
+        };
+        Some(FocusedText {
+            index,
+            search: true,
+            value,
+            selection,
+            max,
+        })
+    }
+    pub fn set_focused_text(
+        &mut self,
+        atlas: &HudAtlas,
+        text: &str,
+        cursor: usize,
+        anchor: usize,
+    ) {
+        if !self.text_focused() {
+            return;
+        }
+        let kept = |pos: usize| {
+            let before: String = text.chars().take(pos).collect();
+            crate::clipboard::filter_text(&before, false)
+                .chars()
+                .count()
+        };
+        let (c, a) = (kept(cursor), kept(anchor));
+        let clean = crate::clipboard::filter_text(text, false);
+        let edit = match self.page() {
+            Page::Language => Some(&mut self.language_search),
+            Page::Packs => self
+                .pack_screen
+                .as_mut()
+                .map(|p| p.search_field_mut()),
+            _ => Some(&mut self.settings_search),
+        };
+        if let Some(e) = edit {
+            e.set_value(&clean);
+            e.cursor = c.min(e.value.chars().count());
+            e.highlight = a.min(e.value.chars().count());
+            let _ = atlas;
+        }
+    }
+    pub fn list_button_at(&mut self, s: &Settings, size: (f32, f32), cursor: (f32, f32)) -> bool {
+        if let Some(shell) = self.shell_mut() {
+            return shell.pressable_at(s, size, cursor);
+        }
+        false
+    }
+    pub fn list_slider_at(&mut self, s: &Settings, size: (f32, f32), cursor: (f32, f32)) -> bool {
+        self.shell_mut()
+            .is_some_and(|shell| shell.slider_at(s, size, cursor))
+    }
+}

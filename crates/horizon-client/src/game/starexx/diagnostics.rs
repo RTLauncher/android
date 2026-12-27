@@ -69,7 +69,7 @@ impl Game<'_> {
                 &[&r.info.name, &format!("{:?}", r.info.backend)],
             ));
         }
-        let (buttons, notes) = self.perf_lab_page();
+        let (buttons, notes): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         self.ui.options.perf_lab = buttons;
         self.ui.options.perf_lab_notes = notes;
     }
