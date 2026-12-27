@@ -1513,6 +1513,8 @@ struct Game<'a> {
     stats_overlay: perf::Perf,
     files_offer: files_offer::FilesOffer,
     update_offer: update_offer::UpdateOffer,
+    imports: imports::Imports,
+    interface_origin: [f32; 2],
     frames: u64,
     /// The frame rate limit this frame's draw was answered with (`framerate_limit_and_cap`),
     /// kept so splitscreen pacing and the debug overlay read the same answer instead of asking
@@ -12438,6 +12440,8 @@ impl<'a> Game<'a> {
             stats_overlay: Default::default(),
             files_offer: Default::default(),
             update_offer: Default::default(),
+            imports: Default::default(),
+            interface_origin: [0.0; 2],
             frames: 0,
             framerate_limit_answer: None,
             glint_frame: Default::default(),

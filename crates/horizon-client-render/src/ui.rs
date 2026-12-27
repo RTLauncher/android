@@ -1837,6 +1837,9 @@ impl EditBox {
     /// EditBox.insertText: replace the selection, respecting the maximum
     /// length. The limit is in UTF-16 code units, as Java's `String.length()`
     /// counts them.
+    pub fn insert_password(&mut self, text: &str) {
+        self.insert_text(text);
+    }
     pub fn insert_text(&mut self, text: &str) {
         if !self.editable {
             return;

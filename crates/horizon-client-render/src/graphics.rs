@@ -346,6 +346,8 @@ pub enum Overlay {
     Fps,
     /// The numbers and a graph of recent frame times.
     Graph,
+    /// Full stats panel (Android/mobile overlay).
+    Stats,
 }
 
 /// The choices of `simpleDistantMobs`, in blocks.
@@ -1439,6 +1441,7 @@ impl Graphics {
                     g.overlay = match value {
                         "fps" => Overlay::Fps,
                         "graph" => Overlay::Graph,
+                        "stats" => Overlay::Stats,
                         _ => Overlay::Off,
                     }
                 }
@@ -1512,6 +1515,7 @@ impl Graphics {
                 Overlay::Off => "off",
                 Overlay::Fps => "fps",
                 Overlay::Graph => "graph",
+                Overlay::Stats => "stats",
             },
             self.resolution_scale,
             bool_text(self.dynamic_resolution),

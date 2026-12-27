@@ -87,6 +87,9 @@ pub(super) struct Loading {
     /// How often this start has rebuilt its renderer after a device loss (`recover_device`).
     pub(super) device_recoveries: u8,
     pub(super) error: Option<Box<dyn std::error::Error>>,
+    pub(super) failure: Option<String>,
+    pub(super) setup: setup::Setup,
+    pub(super) imports: imports::Imports,
 }
 /// How long the handoff waits for the first title frame before building the
 /// world renderer anyway (a hidden window may never be asked to redraw).
@@ -153,6 +156,11 @@ fn create_window(
     Ok(window)
 }
 impl Loading {
+    /// Retry loading resources after setup or import.
+    pub(super) fn retry(&mut self) -> Result<()> {
+        self.failure = None;
+        Ok(())
+    }
     /// The world renderer is built on the main thread, so building it before
     /// the title is on the screen holds the title back by that build. Wait for
     /// one title frame first, unless a world is waiting to open.

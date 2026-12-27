@@ -99,3 +99,128 @@ impl Game<'_> {
         }
     }
 }
+
+/// The HUD works in local safe-area coordinates. Move its vertices and item
+/// scissors back into the full frame after drawing it.
+pub(super) struct HudArea {
+    full: [f32; 2],
+    origin: [f32; 2],
+    first_vertex: usize,
+    first_blend: usize,
+}
+
+impl HudArea {
+    pub(super) fn begin(batch: &mut HudBatch, [left, top, right, bottom]: [f32; 4]) -> Self {
+        let area = Self {
+            full: [batch.width, batch.height],
+            origin: [left, top],
+            first_vertex: batch.vertices.len(),
+            first_blend: batch.blends.len(),
+        };
+        batch.width -= left + right;
+        batch.height -= top + bottom;
+        area
+    }
+
+    pub(super) fn finish(self, batch: &mut HudBatch) {
+        let [x, y] = self.origin;
+        [batch.width, batch.height] = self.full;
+        if self.origin == [0.0; 2] {
+            return;
+        }
+        for vertex in &mut batch.vertices[self.first_vertex..] {
+            vertex.pos[0] += x;
+            vertex.pos[1] += y;
+        }
+        for (_, blend) in &mut batch.blends[self.first_blend..] {
+            use horizon_client::hud::Blend;
+            if let Blend::Depth(rect) | Blend::DepthGlint(rect) = blend {
+                rect[0] += (x * batch.scale) as u32;
+                rect[1] += (y * batch.scale) as u32;
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn local_point(&self, point: [f32; 2], scale: f32) -> [f32; 2] {
+        std::array::from_fn(|axis| point[axis] / scale - self.origin[axis])
+    }
+}
+
+impl Game<'_> {
+    pub(in crate::game) fn interface_batch(&self, size: [u32; 2]) -> HudBatch {
+        let mut batch = HudBatch::new(size, self.settings.gui_scale_inputs());
+        let [left, top, right, bottom] = self.interface_insets(&batch);
+        batch.width -= left + right;
+        batch.height -= top + bottom;
+        batch
+    }
+
+    pub(super) fn interface_area(&self, batch: &mut HudBatch) -> HudArea {
+        let insets = self.interface_insets(batch);
+        HudArea::begin(batch, insets)
+    }
+
+    fn interface_insets(&self, _batch: &HudBatch) -> [f32; 4] {
+        [0.0; 4]
+    }
+
+    pub(super) fn button_safe_insets(&self, batch: &HudBatch) -> [f32; 4] {
+        #[cfg(target_os = "android")]
+        {
+            use horizon_client::android_display::{DisplayOption as D, interface_safe_zone};
+            interface_safe_zone(
+                [batch.width, batch.height],
+                [
+                    D::ButtonsHorizontal.value(&self.settings),
+                    D::ButtonsVertical.value(&self.settings),
+                ],
+            )
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = batch;
+            [0.0; 4]
+        }
+    }
+
+    pub(super) fn hud_safe_insets(&self, batch: &HudBatch) -> [f32; 4] {
+        #[cfg(target_os = "android")]
+        {
+            use horizon_client::android_display::{DisplayOption as D, safe_zone};
+            safe_zone(
+                [batch.width, batch.height],
+                [
+                    D::SafeHorizontal.value(&self.settings),
+                    D::SafeVertical.value(&self.settings),
+                ],
+            )
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = batch;
+            [0.0; 4]
+        }
+    }
+
+    pub(in crate::game) fn interface_point(&self, p: [f32; 2], scale: f32) -> (f32, f32) {
+        let [x, y] = self.interface_origin();
+        (p[0] / scale - x, p[1] / scale - y)
+    }
+
+    pub(in crate::game) fn interface_window_point(
+        &self,
+        point: (f32, f32),
+        scale: f32,
+    ) -> winit::dpi::PhysicalPosition<f64> {
+        let [x, y] = self.interface_origin();
+        winit::dpi::PhysicalPosition::new(
+            f64::from((point.0 + x) * scale),
+            f64::from((point.1 + y) * scale),
+        )
+    }
+
+    pub(in crate::game) fn interface_origin(&self) -> [f32; 2] {
+        self.interface_origin
+    }
+}

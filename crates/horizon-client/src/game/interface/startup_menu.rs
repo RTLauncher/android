@@ -1996,6 +1996,9 @@ mod tests {
             menu: StartupMenu::default(),
             device_recoveries: 0,
             error: None,
+            failure: None,
+            setup: Default::default(),
+            imports: Default::default(),
         }
     }
 

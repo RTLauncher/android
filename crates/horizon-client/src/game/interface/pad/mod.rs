@@ -74,6 +74,8 @@ pub(super) struct Pads {
     virtual_input: bool,
     /// Buttons a `pad ... tap` releases at the next poll.
     taps: Vec<Button>,
+    touch: PadState,
+    touch_taps: Vec<Button>,
     pub(super) edges: Edges,
     activity: gamepad::Activity,
     context: Option<Context>,
@@ -393,6 +395,23 @@ impl Pads {
         })
     }
     /// A replay ended: let go of everything it held.
+    #[cfg(target_os = "android")]
+    pub(in crate::game) fn set_touch_state(&mut self, state: PadState) {
+        self.touch = state;
+    }
+    pub(in crate::game) fn touch_hold(&mut self, button: Button, down: bool) {
+        self.touch.set(button, down);
+    }
+    pub(in crate::game) fn touch_tap(&mut self, button: Button) {
+        self.touch.set(button, true);
+        self.touch_taps.push(button);
+    }
+    pub(in crate::game) fn touch_stick(&mut self, stick: [f32; 2]) {
+        self.touch.left = stick;
+    }
+    pub(in crate::game) fn touch_trigger(&mut self, trigger: usize, value: f32) {
+        self.touch.triggers[trigger] = value;
+    }
     pub(super) fn clear_injected(&mut self) {
         self.menu.drop_held();
         self.radial.cancel();
@@ -803,7 +822,7 @@ impl Game<'_> {
 
     /// A bound action: a vanilla mapping acts as its default key or mouse
     /// button, like a rebound keyboard key.
-    fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
+    pub(in crate::game) fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
         let Some(route) = gamepad::route(action) else {
             log::warn!("Horizon: controller action {action} has no handler");
             return Ok(());

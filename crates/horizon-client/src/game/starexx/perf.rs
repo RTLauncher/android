@@ -51,7 +51,7 @@ impl Game<'_> {
         let stages = self.streaming.stages();
         let stage = |name: &str| stages.iter().find(|(n, _)| *n == name).map_or(0, |s| s.1);
         StatsView {
-            frames: self.frame_graph.summary(),
+            frames: self.frame_graph.latest_summary().map(|[fps, frame_ms, worst_ms, low_1pct_fps, cpu_ms, gpu_ms]| horizon_client::stats_overlay::FrameSummary { fps, frame_ms, worst_ms, low_1pct_fps, cpu_ms, gpu_ms }),
             system: self.stats_overlay.system.latest(),
             gpu_allocated,
             gpu_reserved,

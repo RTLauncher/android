@@ -124,6 +124,37 @@ impl FrameGraph {
         }
         self.frames.push_back((frame_ms, cpu_ms, gpu, wait_ms));
     }
+    /// Returns [fps, frame_ms, worst_ms, low_1pct_fps, cpu_ms, gpu_ms].
+    pub fn latest_summary(&self) -> Option<[f32; 6]> {
+        if self.frames.is_empty() {
+            return None;
+        }
+        let n = self.frames.len() as f32;
+        let mut sum_f = 0.0f32;
+        let mut sum_c = 0.0f32;
+        let mut sum_g = 0.0f32;
+        let mut worst = 0.0f32;
+        let mut sorted: Vec<f32> = Vec::with_capacity(self.frames.len());
+        for &(f, c, g, _) in &self.frames {
+            sum_f += f;
+            sum_c += c;
+            sum_g += g;
+            worst = worst.max(f);
+            sorted.push(f);
+        }
+        sorted.sort_by(|a, b| b.total_cmp(a));
+        let top = (sorted.len() / 100).max(1);
+        let slow_avg = sorted[..top].iter().sum::<f32>() / top as f32;
+        let frame_ms = sum_f / n;
+        Some([
+            1000.0 / frame_ms.max(0.001),
+            frame_ms,
+            worst,
+            1000.0 / slow_avg.max(0.001),
+            sum_c / n,
+            sum_g / n,
+        ])
+    }
     pub fn draw(&self, mode: Overlay, batch: &mut HudBatch, atlas: &HudAtlas) {
         if mode == Overlay::Off || self.frames.is_empty() {
             return;

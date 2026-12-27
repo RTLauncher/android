@@ -8,7 +8,6 @@
 use super::Game;
 use horizon_client::{
     mobs::{Mob, MobData, MobType},
-    offline_name,
     own_skin::{self, SkinChoice},
 };
 use horizon_core::geometry::Vec3;
@@ -127,7 +126,7 @@ impl Game<'_> {
 
     /// Skin Customization's name: kept for the next world or server.
     pub(in crate::game) fn keep_player_name(&mut self, name: &str) {
-        if let Err(e) = offline_name::choose(&Self::player_dir(), name) {
+        if let Err(e) = horizon_client_render::offline_name::choose(&Self::player_dir(), name) {
             log::warn!("Horizon: {e}");
             self.ui.options.skin_warning(e);
         }
@@ -198,7 +197,7 @@ impl Game<'_> {
         })
     }
 
-    /// The name worlds open with (`offline_name::for_worlds`), read at most every few seconds.
+    /// The name worlds open with (`horizon_client_render::offline_name::for_worlds`), read at most every few seconds.
     fn worlds_name(&mut self) -> String {
         if let Some(name) = horizon_client::accounts::player_name() {
             return name;
@@ -208,7 +207,7 @@ impl Game<'_> {
         {
             return name.clone();
         }
-        let name = offline_name::for_worlds(&Self::player_dir());
+        let name = horizon_client_render::offline_name::for_worlds(&Self::player_dir());
         self.own_skin.worlds_name = Some((name.clone(), Instant::now()));
         name
     }
