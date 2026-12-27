@@ -1,7 +1,7 @@
 //! Gameplay and startup, above the reusable client library.
 // No `#![recursion_limit]` or other inner attribute horizon-mixins doesn't know here: the
 // launcher's horizon-mixins then rejects every native mod targeting this crate (#8169).
-#![forbid(unsafe_code)]
+#![cfg_attr(not(target_os = "android"), forbid(unsafe_code))]
 extern crate self as horizon_client;
 // The `#[test]` of this whole crate: a build may leave the daily tests out.
 #[cfg(test)]
@@ -10,6 +10,10 @@ extern crate horizon_test_macros;
 pub use horizon_client_lib::carrier_store;
 pub use horizon_client_lib::*;
 #[doc(hidden)]
+#[cfg(target_os = "android")]
+pub mod android;
+#[cfg(target_os = "android")]
+pub mod ha_launcher;
 pub mod entry;
 
 // The game's allocator lives in the library, not the executable: the prebuilt game (arismoko/horizon#589) is this crate as a
