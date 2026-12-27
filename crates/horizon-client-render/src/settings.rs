@@ -599,6 +599,8 @@ impl Settings {
             volumes[i] = f.double(&format!("soundCategory_{source}")) as f32;
         }
         Self {
+            touch: crate::android_controls::Settings::default(),
+            keypad: crate::keypad::Settings::default(),
             fov: f.int("fov") as f32,
             render_distance: f.int("renderDistance"),
             simulation_distance: f.int("simulationDistance"),
