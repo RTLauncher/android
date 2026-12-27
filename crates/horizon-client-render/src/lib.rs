@@ -5,6 +5,7 @@ pub mod android_controls;
 pub mod android_display;
 pub mod elyby;
 pub mod gpu_drivers;
+pub mod offline_name;
 pub mod own_buttons;
 pub mod own_skin;
 pub mod system_stats;

@@ -839,3 +839,15 @@ mod tests {
         set_proxy(None);
     }
 }
+
+/// `spec` as it may be shown: a user name and password in it become `***`.
+pub fn redacted(spec: &str) -> String {
+    let (scheme, rest) = match spec.split_once("://") {
+        Some((scheme, rest)) => (format!("{scheme}://"), rest),
+        None => (String::new(), spec),
+    };
+    match rest.rfind('@') {
+        Some(at) => format!("{scheme}***@{}", &rest[at + 1..]),
+        None => spec.to_owned(),
+    }
+}

@@ -61,7 +61,7 @@ impl Drawing {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
-        gl: bool,
+        _gl: bool,
         atlas: (&[u8], u32, u32),
         faces: Arc<panorama::Faces>,
     ) -> Result<Self> {
@@ -100,7 +100,7 @@ impl Drawing {
         hud.atlas_texture = Some(atlas_texture.clone());
         Ok(Self {
             hud,
-            panorama: panorama::Panorama::new(device, format, faces, gl),
+            panorama: panorama::Panorama::new(device, format, faces, None),
             textures: [atlas_texture, glint_texture, glint_armor_texture],
         })
     }
@@ -127,7 +127,18 @@ impl BootRenderer {
             queue,
             device_lost,
             configured,
-        } = super::open_device(&window, false, api, 1).await?;
+        } = super::open_device(
+            &mut window.clone().into(),
+            false,
+            api,
+            super::surface_setup::DeviceNeeds {
+                layers: 1,
+                rays: false,
+                rays_forced: false,
+                mesh_pipeline: crate::graphics::TerrainPipelineMode::Auto,
+            },
+        )
+        .await?;
         let (surface, (config, capabilities)) = match (surface, configured) {
             (Some(surface), Some(configured)) => (surface, configured),
             // Offscreen has no loading screen to draw; the caller builds the world's renderer.
@@ -412,6 +423,7 @@ fn texture(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::LayerMajor,
         pixels,
