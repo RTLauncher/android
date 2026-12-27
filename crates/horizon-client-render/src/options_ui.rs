@@ -10377,7 +10377,7 @@ impl OptionsUi {
         };
         match self.page() {
             Page::Language => on(&self.language_search),
-            Page::Packs => self.pack_screen.as_ref().is_some_and(|p| p.search_at(x, y)),
+            Page::Packs => false,
             _ => self.settings_search_active() && on(&self.settings_search),
         }
     }
@@ -10388,10 +10388,7 @@ impl OptionsUi {
         let edit = |e: &ui::EditBox| (e.value.clone(), (e.cursor, e.highlight), e.max_length);
         let (index, (value, selection, max)) = match self.page() {
             Page::Language => (0, edit(&self.language_search)),
-            Page::Packs => {
-                let s = self.pack_screen.as_ref()?.search_field();
-                (2, (s.value.clone(), (s.cursor, s.highlight), s.max_length))
-            }
+            Page::Packs => return None,
             _ => (1, edit(&self.settings_search)),
         };
         Some(FocusedText {
@@ -10422,10 +10419,7 @@ impl OptionsUi {
         let clean = crate::clipboard::filter_text(text, false);
         let edit = match self.page() {
             Page::Language => Some(&mut self.language_search),
-            Page::Packs => self
-                .pack_screen
-                .as_mut()
-                .map(|p| p.search_field_mut()),
+            Page::Packs => None,
             _ => Some(&mut self.settings_search),
         };
         if let Some(e) = edit {
@@ -10435,14 +10429,10 @@ impl OptionsUi {
             let _ = atlas;
         }
     }
-    pub fn list_button_at(&mut self, s: &Settings, size: (f32, f32), cursor: (f32, f32)) -> bool {
-        if let Some(shell) = self.shell_mut() {
-            return shell.pressable_at(s, size, cursor);
-        }
+    pub fn list_button_at(&mut self, _s: &Settings, _size: (f32, f32), _cursor: (f32, f32)) -> bool {
         false
     }
-    pub fn list_slider_at(&mut self, s: &Settings, size: (f32, f32), cursor: (f32, f32)) -> bool {
-        self.shell_mut()
-            .is_some_and(|shell| shell.slider_at(s, size, cursor))
+    pub fn list_slider_at(&mut self, _s: &Settings, _size: (f32, f32), _cursor: (f32, f32)) -> bool {
+        false
     }
 }
