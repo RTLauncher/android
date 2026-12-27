@@ -223,3 +223,19 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# The Android APK's iteration builds (packaging/android/build_apk.py): fast's optimization, with
+# incremental compilation's own split, so an edit re-optimizes only the parts it touched.
+[profile.quick]
+inherits = "fast"
+codegen-units = 256
+lto = "off"
+
+[profile.quick.package.horizon-client]
+opt-level = 1
+
+[profile.quick.package.horizon-android]
+opt-level = 1
+
+[profile.quick.package.horizon-client-lib]
+opt-level = 1
