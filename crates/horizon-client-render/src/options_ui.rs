@@ -2872,6 +2872,29 @@ impl Default for OptionsUi {
         }
     }
 }
+/// The longest line of a Mods page note, in characters: about a button's width.
+#[cfg_attr(not(test), allow(dead_code))]
+const NOTE_CHARS: usize = 52;
+
+/// `text` in lines of at most `max` characters, broken between words.
+fn wrap_words(text: &str, max: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > max {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 /// Mods page (`Page::NativeGame`): top build/compile banner and buttons are removed, and
 /// native mods are disabled with a hover tooltip explaining RTLauncher does not support them.
 fn native_game_page_rows(s: &Settings) -> Vec<Row> {
