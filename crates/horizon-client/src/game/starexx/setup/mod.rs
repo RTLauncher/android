@@ -1,0 +1,1241 @@
+//! Android: setting the game up on the phone when its resources are not there (or did not
+//! load), in place of the loading failure. Sign in with the Microsoft account that owns the game
+//! (accounts.rs) or play offline, the official files fetched, then prepared on the phone
+//! (preparer.rs); or the resources prepared on a computer, picked as before. Drawn with the
+//! embedded Horizon font while setup UI shows, and with the Mojang-style progress screen while
+//! game files download, extract, and prepare.
+mod account_form;
+#[cfg(target_os = "android")]
+mod onboarding;
+use account_form::{Form, Kind};
+
+use super::Loading;
+use horizon_client::{
+    accounts::{self, Files, State},
+    hud::HudBatch,
+    preparer::{self, Stage},
+    ui_theme::{Face, Ui, color},
+};
+use std::cell::Cell;
+use winit::event::{Touch, TouchPhase};
+
+/// What the screen offers now.
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    /// Before anything: the Starexx folder the title screen offers too (files_offer.rs), so the
+    /// game's files are where a player can reach them, and a bug report's log with them.
+    #[cfg(target_os = "android")]
+    Folder(super::files_offer::Stage),
+    /// Horizon Android is on the phone: its worlds and resource packs can come over
+    /// (LegacyImport.java). True once its folder was asked for: they are arriving.
+    #[cfg(target_os = "android")]
+    Horizon(bool),
+    /// Nothing under way: sign in, play offline, or bring resources from a computer.
+    Start,
+    /// Play offline chosen: whether the player is sure (most servers need a sign-in).
+    Offline,
+    /// The active provider's request or saved sign-in renewal.
+    Talking(String),
+    AccountForm,
+
+    /// The player signs in elsewhere with `code`.
+    Code {
+        code: String,
+        link: String,
+    },
+    /// First-launch confirmation before starting Mojang server downloads (`bytes` total).
+    ConfirmDownload(u64),
+    /// The official files on their way: files and bytes so far, and in all.
+    CheckingFiles,
+    Download(accounts::Progress),
+    /// Java on its way: bytes so far, and in all.
+    Java(u64, u64, Option<std::time::Instant>),
+    Unpacking,
+    /// horizon-prepare's last line.
+    Preparing(String),
+    /// Prepared: the game loads.
+    Done,
+    /// The last attempt failed, and why.
+    Failed(String),
+    /// The sign-in failed (an account without the game, say): playing offline is offered too.
+    SignInFailed(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Action {
+    /// The Starexx folder: Android's setting that allows it, or, allowed, the restart that moves
+    /// the files.
+    #[cfg(target_os = "android")]
+    Folder,
+    /// Not now (asked again on the title screen only if not turned down), or Later.
+    #[cfg(target_os = "android")]
+    FolderLater,
+    /// Horizon Android's folder in the system's picker (again, if the player came back without
+    /// picking it).
+    #[cfg(target_os = "android")]
+    Horizon,
+    /// Skip, or Next once its files are on their way: not offered again.
+    #[cfg(target_os = "android")]
+    HorizonDone,
+    SignIn,
+    Ely,
+    AccountBack,
+    SubmitForm,
+    Register,
+    Reveal,
+    CancelSignIn,
+    /// Play offline: asks first, then the files are fetched without a sign-in.
+    Offline,
+    PlayOffline,
+    /// Back from the question to the start.
+    NotOffline,
+    OpenLink,
+    CopyCode,
+    /// Confirm and start downloading game files.
+    ConfirmDownload,
+    /// Cancel before starting the download.
+    CancelDownload,
+    /// Pick the resources prepared on a computer (as the loading failure did).
+    Pick,
+    /// After a failure: the step that failed, again.
+    Retry,
+}
+
+#[cfg(target_os = "android")]
+const ALERT_CONFIRM_DOWNLOAD: i32 = 1;
+#[cfg(target_os = "android")]
+const ALERT_FAILED: i32 = 2;
+#[cfg(target_os = "android")]
+const ALERT_SIGNIN_FAILED: i32 = 3;
+#[cfg(target_os = "android")]
+const SETUP_ALERT_IDS: [i32; 3] = [ALERT_CONFIRM_DOWNLOAD, ALERT_FAILED, ALERT_SIGNIN_FAILED];
+
+#[derive(Default)]
+pub(super) struct Setup {
+    /// The saved sign-in renewed, once.
+    resumed: bool,
+    /// Storage permission automation state (ask once at start; re-ask on return if still denied).
+    pub(in crate::game) was_suspended: bool,
+    pub(in crate::game) storage_resume: bool,
+    storage_prompt_sent: bool,
+    auto_offline_started: bool,
+    last_notif_line: String,
+    last_notif_at: Option<std::time::Instant>,
+    last_error_notif: Option<String>,
+    /// Play offline tapped: the question shows.
+    offline_asked: bool,
+    form: Option<Form>,
+    provider: Option<Kind>,
+    dismiss_signin_error: bool,
+    cancelled: bool,
+    offline_saved: bool,
+    held: std::collections::HashSet<winit::keyboard::KeyCode>,
+    /// Prepared once already: what it made did not load either (the failure says why), so it is
+    /// not prepared again unasked.
+    prepared: bool,
+    /// Prepared and loading: the setup stays up until the menu's font is there.
+    pub(super) starting: bool,
+    #[cfg(target_os = "android")]
+    onboarding: Option<onboarding::Onboarding>,
+    /// The buttons as last drawn (dp): rectangle and what it does.
+    buttons: Cell<[Option<([f32; 4], Action)>; 5]>,
+    /// Keeps Android `WorkService` alive seamlessly and posts live stage notifications.
+    work_hold: Option<horizon_client::platform::KeepWorking>,
+    #[cfg(target_os = "android")]
+    shown_alert: Option<(i32, String)>,
+}
+
+fn setup_density(width: u32, height: u32) -> f32 {
+    (width as f32 / 1040.0)
+        .min(height as f32 / 700.0)
+        .clamp(1.0, 4.0)
+}
+
+impl Setup {
+    pub(in crate::game) fn onboarding_pending(&self) -> bool {
+        #[cfg(target_os = "android")]
+        return self.onboarding.is_some();
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    pub(in crate::game) fn onboarding_visible(&self) -> bool {
+        #[cfg(target_os = "android")]
+        return self.onboarding.as_ref().is_some_and(|setup| setup.visible);
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    pub(in crate::game) fn onboarding_already_chosen(&self) -> bool {
+        #[cfg(target_os = "android")]
+        return self.onboarding.as_ref().is_some_and(|setup| setup.chosen);
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    /// How soon the screen draws again: faster while interactive settings or active setup progress show.
+    pub(super) fn frame(&self, settings_open: bool) -> std::time::Duration {
+        let ms = if settings_open {
+            33
+        } else if self.work_hold.is_some() || self.starting {
+            100
+        } else {
+            400
+        };
+        std::time::Duration::from_millis(ms)
+    }
+}
+
+/// Whether the step shows the Mojang loading progress screen instead of a confirmation/error card.
+fn waiting(step: &Step) -> bool {
+    !matches!(
+        step,
+        Step::ConfirmDownload(_) | Step::Failed(_) | Step::SignInFailed(_)
+    )
+}
+
+fn step(setup: &Setup, failure: &str) -> Step {
+    if setup.starting {
+        return Step::Done;
+    }
+    if setup.prepared && preparer::stage() == Stage::Idle {
+        return Step::Failed(format!("The prepared game files did not load: {failure}"));
+    }
+    match preparer::stage() {
+        Stage::Java(done, total, started) => return Step::Java(done, total, Some(started)),
+        Stage::Unpacking => return Step::Unpacking,
+        Stage::Preparing(line) => return Step::Preparing(line),
+        Stage::Done => return Step::Done,
+        Stage::Failed(e) => return Step::Failed(e),
+        Stage::Idle => {}
+    }
+    match accounts::files() {
+        Files::CheckingQuote | Files::Checking => return Step::CheckingFiles,
+        Files::NeedsConfirm { total_bytes } => {
+            if setup.cancelled {
+                return Step::Failed(
+                    "Download cancelled. Tap Try again to download game files.".into(),
+                );
+            }
+            return Step::ConfirmDownload(total_bytes);
+        }
+        Files::Downloading(progress) => return Step::Download(progress),
+        Files::Failed(e) => return Step::Failed(e),
+        // Ready: the preparing starts by itself (poll_setup).
+        Files::Ready => return Step::Java(0, 0, None),
+        Files::Missing => {}
+    }
+    if setup.form.is_some() {
+        return Step::AccountForm;
+    }
+    account_step(setup, accounts::state())
+}
+fn account_step(setup: &Setup, state: State) -> Step {
+    if setup.offline_asked {
+        return Step::Offline;
+    }
+    if setup.cancelled
+        && matches!(
+            state,
+            State::Offline | State::OfflineProfile(_) | State::SignedIn(_)
+        )
+    {
+        return Step::Start;
+    }
+    match state {
+        State::Failed(_) if setup.dismiss_signin_error => Step::Start,
+        State::Offline | State::OfflineProfile(_) | State::Failed(_) if setup.offline_asked => {
+            Step::Offline
+        }
+        State::Offline | State::OfflineProfile(_) => Step::Start,
+        State::Resuming => Step::Talking(tr("restoring")),
+        State::Starting => Step::Talking(tr(if setup.provider == Some(Kind::Ely) {
+            "ely_working"
+        } else {
+            "requesting_code"
+        })),
+        State::Progress(stage) => Step::Talking(horizon_client::lang::get(stage.key())),
+        State::SignedIn(_) => Step::Talking(tr("setup.preparing")),
+        State::Code { code, link } => Step::Code { code, link },
+        State::Failed(e) => Step::SignInFailed(if e.starts_with("starexx.account.") {
+            horizon_client::lang::get(&e)
+        } else {
+            e
+        }),
+    }
+}
+
+#[cfg(target_os = "android")]
+fn folder_offer(_setup: &Setup) -> Option<super::files_offer::Stage> {
+    None
+}
+
+#[cfg(target_os = "android")]
+fn horizon_answered() -> std::path::PathBuf {
+    horizon_client::logging::private_home().join("horizon-android-import-answered")
+}
+
+#[cfg(target_os = "android")]
+static HORIZON_LATER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn mb(bytes: u64) -> String {
+    format!("{:.0}", bytes as f64 / 1_000_000.0)
+}
+
+fn duration(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!("{}h {:02}m", seconds / 3600, seconds / 60 % 60)
+    } else {
+        format!("{}m {:02}s", seconds / 60, seconds % 60)
+    }
+}
+
+fn transfer_details(
+    received: u64,
+    remaining: u64,
+    elapsed: std::time::Duration,
+    stalled: bool,
+) -> String {
+    let mut details = format!("{} elapsed", duration(elapsed.as_secs()));
+    if stalled {
+        details.push_str(" · Waiting for the next file to finish");
+    } else if received > 0 && elapsed.as_secs() >= 3 {
+        let rate = received as f64 / elapsed.as_secs_f64();
+        let remaining = duration((remaining as f64 / rate).ceil() as u64);
+        details = format!(
+            "{:.2} MB/s avg · {details} · ~{remaining} left",
+            rate / 1_000_000.0
+        );
+    }
+    details
+}
+
+/// What the step says: title, body, and the line under it.
+fn texts(step: &Step) -> (&'static str, String, Option<String>) {
+    match step {
+        #[cfg(target_os = "android")]
+        Step::Folder(stage) => {
+            let [title, body, ..] = super::files_offer::texts(*stage);
+            (title, body.into(), None)
+        }
+        #[cfg(target_os = "android")]
+        Step::Horizon(false) => (
+            "Coming from Horizon Android?",
+            "Horizon Android is part of Starexx now: bring your worlds and resource packs over. \
+             Close Horizon Android first, then, in the folder that opens, tap Use this folder and \
+             Allow."
+                .into(),
+            Some("They are copied: Horizon Android keeps its own.".into()),
+        ),
+        #[cfg(target_os = "android")]
+        Step::Horizon(true) => (
+            "Coming from Horizon Android?",
+            "Your worlds and resource packs are on their way: the note at the top says what each \
+             one added. Tap Next when they are in."
+                .into(),
+            None,
+        ),
+        Step::ConfirmDownload(total_bytes) => (
+            "Download Game Files",
+            format!(
+                "Minecraft 26.3 requires downloading {:.1} MB of game files from Mojang servers.",
+                *total_bytes as f64 / 1_000_000.0
+            ),
+            Some("Files are saved inside .minecraft and verified by hash.".into()),
+        ),
+        Step::Start => ("RTLauncher", tr("setup.intro"), None),
+        Step::Offline => (
+            "Are you sure?",
+            "You will not be able to play on most servers! We highly recommend signing in with \
+             Microsoft."
+                .into(),
+            None,
+        ),
+        Step::Talking(message) => ("RTLauncher", message.clone(), None),
+        Step::AccountForm => ("RTLauncher", String::new(), None),
+        Step::Code { link, .. } => (
+            "Sign in with Microsoft",
+            format!("On {link}, enter this code:"),
+            Some(tr("waiting_browser")),
+        ),
+        Step::CheckingFiles => (
+            "Checking game files",
+            "Checking the version and asset list.".into(),
+            None,
+        ),
+        Step::Download(progress) => (
+            "Downloading the game",
+            "From Mojang's servers, checked file by file.".into(),
+            Some(if let Some(started) = progress.transfer_started {
+                let stalled = progress
+                    .last_transfer
+                    .unwrap_or(started)
+                    .elapsed()
+                    .as_secs()
+                    >= 15;
+                let details = transfer_details(
+                    progress.downloaded_bytes,
+                    progress.bytes_total.saturating_sub(progress.bytes),
+                    started.elapsed(),
+                    stalled,
+                );
+                format!(
+                    "{} of {} MB · {} of {} files\n{details}",
+                    mb(progress.bytes),
+                    mb(progress.bytes_total),
+                    progress.files,
+                    progress.files_total
+                )
+            } else {
+                format!(
+                    "Checking existing files · {} of {}",
+                    progress.files, progress.files_total
+                )
+            }),
+        ),
+        Step::Java(done, total, started) => (
+            "Downloading Java",
+            "Java is needed to prepare the game files on this device.".into(),
+            started.map(|started| {
+                format!(
+                    "{} of {} MB\n{}",
+                    mb(*done),
+                    mb(*total),
+                    transfer_details(*done, total.saturating_sub(*done), started.elapsed(), false)
+                )
+            }),
+        ),
+        Step::Unpacking => ("Preparing the game", "Unpacking Java.".into(), None),
+        Step::Preparing(line) => (
+            "Preparing the game",
+            "This takes a few minutes. Keep RTLauncher open.".into(),
+            Some(line.clone()),
+        ),
+        Step::Done => (
+            "Starting RTLauncher",
+            "The game files are ready.".into(),
+            None,
+        ),
+        Step::Failed(e) | Step::SignInFailed(e) => ("Download Error", e.clone(), None),
+    }
+}
+
+/// The buttons, the main one first (drawn on the right).
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn buttons(step: &Step) -> Vec<(String, Action)> {
+    let literal = |text: &str, action| (text.to_owned(), action);
+    match step {
+        #[cfg(target_os = "android")]
+        Step::Folder(stage) => {
+            let [_, _, primary, other] = super::files_offer::texts(*stage);
+            vec![
+                literal(primary, Action::Folder),
+                literal(other, Action::FolderLater),
+            ]
+        }
+        #[cfg(target_os = "android")]
+        Step::Horizon(false) => vec![
+            literal("Bring them over", Action::Horizon),
+            literal("Skip", Action::HorizonDone),
+        ],
+        #[cfg(target_os = "android")]
+        Step::Horizon(true) => vec![
+            literal("Next", Action::HorizonDone),
+            literal("Pick the folder again", Action::Horizon),
+        ],
+        Step::ConfirmDownload(_) => vec![
+            literal("Download", Action::ConfirmDownload),
+            literal("Cancel", Action::CancelDownload),
+        ],
+        Step::Start => vec![
+            (tr("setup.microsoft"), Action::SignIn),
+            (tr("setup.ely_title"), Action::Ely),
+            (tr("setup.offline_title"), Action::Offline),
+            (tr("setup.import"), Action::Pick),
+        ],
+        Step::Offline => vec![
+            (tr("setup.offline_title"), Action::PlayOffline),
+            (tr("back"), Action::NotOffline),
+        ],
+        Step::Code { .. } => vec![
+            (tr("open"), Action::OpenLink),
+            (tr("copy"), Action::CopyCode),
+            (tr("cancel"), Action::CancelSignIn),
+        ],
+        Step::Talking(_) => vec![(tr("cancel"), Action::CancelSignIn)],
+        Step::Failed(_) => vec![
+            literal("Try again", Action::Retry),
+            (tr("setup.import"), Action::Pick),
+        ],
+        Step::SignInFailed(_) => vec![
+            literal("Try again", Action::Retry),
+            (tr("back"), Action::AccountBack),
+            (tr("setup.offline_title"), Action::Offline),
+        ],
+        _ => Vec::new(),
+    }
+}
+fn tr(key: &str) -> String {
+    horizon_client::lang::get(&format!("starexx.account.{key}"))
+}
+
+/// Words of `text` in lines no wider than `max` dp; a word wider than that (a path) is cut where
+/// it reaches the edge.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn wrap(ui: &Ui<'_>, size: f32, text: &str, max: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        let mut words = Vec::new();
+        for word in paragraph.split(' ') {
+            let mut piece = String::new();
+            for ch in word.chars() {
+                piece.push(ch);
+                if piece.chars().count() > 1 && ui.measure(Face::Regular, size, &piece) > max {
+                    piece.pop();
+                    words.push(std::mem::replace(&mut piece, ch.to_string()));
+                }
+            }
+            words.push(piece);
+        }
+        for word in &words {
+            let next = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if !line.is_empty() && ui.measure(Face::Regular, size, &next) > max {
+                lines.push(std::mem::replace(&mut line, word.to_owned()));
+            } else {
+                line = next;
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+impl Loading {
+    /// Automatically resolves storage access, sets default "Player" offline profile if none is
+    /// saved, downloads/prepares game files, posts stage notifications, and starts the game.
+    pub(super) fn poll_setup(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            let private =
+                horizon_client::logging::game_home() == horizon_client::logging::private_home();
+            if private {
+                if crate::android::file_access_allowed() {
+                    super::files_offer::restart_moving_files();
+                    return;
+                }
+                if !self.setup.storage_prompt_sent || std::mem::take(&mut self.setup.storage_resume)
+                {
+                    self.setup.storage_prompt_sent = true;
+                    crate::android::open_file_access_settings();
+                }
+                return;
+            }
+        }
+        if self.setup.form.as_mut().is_some_and(Form::poll) {
+            self.setup_action(Action::SubmitForm);
+        }
+        if self.setup.offline_saved && matches!(accounts::state(), State::OfflineProfile(_)) {
+            self.setup.offline_saved = false;
+            accounts::download_files();
+        }
+        if !self.setup.resumed {
+            self.setup.resumed = true;
+            accounts::resume();
+        }
+        // Do not auto-create a temporary "Player" account here; the title screen shows
+        // the first-launch Add Account screen when no account exists yet.
+        if preparer::stage() == Stage::Done {
+            self.setup.work_hold = None;
+            self.setup.last_notif_line.clear();
+            self.setup.prepared = true;
+            preparer::clear();
+            match self.retry() {
+                Ok(()) => self.setup.starting = true,
+                Err(e) => self.failure = Some(e.to_string()),
+            }
+            return;
+        }
+        #[cfg(target_os = "android")]
+        while let Some((id, button)) = crate::android::take_alert_choice(&SETUP_ALERT_IDS) {
+            self.setup.shown_alert = None;
+            match (id, button) {
+                (ALERT_CONFIRM_DOWNLOAD, 0) => self.setup_action(Action::ConfirmDownload),
+                (ALERT_CONFIRM_DOWNLOAD, 2) => self.setup_action(Action::CancelDownload),
+                (ALERT_FAILED, 0) => self.setup_action(Action::Retry),
+                (ALERT_FAILED, 2) => self.setup_action(Action::Pick),
+                (ALERT_SIGNIN_FAILED, 0) => self.setup_action(Action::Retry),
+                (ALERT_SIGNIN_FAILED, 1) => self.setup_action(Action::Offline),
+                (ALERT_SIGNIN_FAILED, 2) => self.setup_action(Action::AccountBack),
+                _ => {}
+            }
+        }
+        let current_step = step(&self.setup, self.failure.as_deref().unwrap_or(""));
+        #[cfg(target_os = "android")]
+        {
+            let wanted = match &current_step {
+                Step::ConfirmDownload(_) => {
+                    let (title, body, note) = texts(&current_step);
+                    let message = match note {
+                        Some(n) => format!("{body}\n\n{n}"),
+                        None => body,
+                    };
+                    Some((
+                        ALERT_CONFIRM_DOWNLOAD,
+                        title.to_owned(),
+                        message,
+                        "Download",
+                        "",
+                        "Cancel",
+                    ))
+                }
+                Step::Failed(err) => Some((
+                    ALERT_FAILED,
+                    "Download Error".to_owned(),
+                    err.clone(),
+                    "Try again",
+                    "",
+                    "Import files",
+                )),
+                Step::SignInFailed(err) => Some((
+                    ALERT_SIGNIN_FAILED,
+                    "Sign-in Error".to_owned(),
+                    err.clone(),
+                    "Try again",
+                    "Play offline",
+                    "Back",
+                )),
+                _ => None,
+            };
+            match wanted {
+                Some((id, title, message, pos, neu, neg)) => {
+                    if self.setup.shown_alert.as_ref() != Some(&(id, message.clone())) {
+                        crate::android::show_alert(id, &title, &message, pos, neu, neg);
+                        self.setup.shown_alert = Some((id, message));
+                    }
+                }
+                None => {
+                    if let Some((id, _)) = self.setup.shown_alert.take() {
+                        crate::android::dismiss_alert(id);
+                    }
+                }
+            }
+        }
+        if let Step::Failed(err) | Step::SignInFailed(err) = &current_step {
+            if !self.setup.cancelled && self.setup.last_error_notif.as_deref() != Some(err.as_str())
+            {
+                self.setup.last_error_notif = Some(err.clone());
+                horizon_client::platform::notify_alert(101, "Download Error", err);
+            }
+        } else {
+            self.setup.last_error_notif = None;
+        }
+        let notif_line = self.setup_loading_display(&current_step).0;
+        let update_hold = |setup: &mut Setup| {
+            let active = waiting(&current_step);
+            if active {
+                let text = if notif_line.is_empty() {
+                    "Setting up game files"
+                } else {
+                    notif_line.as_str()
+                };
+                if let Some(hold) = &setup.work_hold {
+                    let due = setup
+                        .last_notif_at
+                        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(450));
+                    if setup.last_notif_line != text && due {
+                        hold.update(text);
+                        setup.last_notif_line = text.to_owned();
+                        setup.last_notif_at = Some(std::time::Instant::now());
+                    }
+                } else {
+                    setup.work_hold =
+                        Some(horizon_client::platform::KeepWorking::new("setup", text));
+                    setup.last_notif_line = text.to_owned();
+                    setup.last_notif_at = Some(std::time::Instant::now());
+                }
+            } else {
+                setup.work_hold = None;
+                setup.last_notif_line.clear();
+            }
+        };
+        if preparer::running() {
+            update_hold(&mut self.setup);
+            return;
+        }
+        match (accounts::files(), accounts::state()) {
+            (Files::Ready, _) if preparer::stage() == Stage::Idle && !self.setup.prepared => {
+                preparer::start(self.vanilla_root.clone());
+            }
+            (Files::Missing, State::Offline | State::SignedIn(_) | State::OfflineProfile(_))
+                if !self.setup.cancelled && self.setup.form.is_none() =>
+            {
+                accounts::probe_download_size()
+            }
+            _ => {}
+        }
+        update_hold(&mut self.setup);
+    }
+
+    fn setup_loading_display(&self, step: &Step) -> (String, f32) {
+        stage_display(
+            step,
+            preparer::progress(),
+            &self.progress.line(),
+            self.progress.fraction(),
+            self.setup.starting,
+        )
+    }
+
+    pub(super) fn draw_setup(&self, batch: &mut HudBatch, failure: &str) {
+        let step = step(&self.setup, failure);
+        let dark = self.settings.file.bool("darkMojangStudiosBackground");
+        let atlas = self.gui.as_ref().map_or(&self.boot, |gui| &gui.atlas);
+        if waiting(&step) || matches!(step, Step::Done) {
+            let (line, frac) = self.setup_loading_display(&step);
+            horizon_client::ui_theme::draw_mojang_loading(atlas, batch, &line, frac, dark);
+            self.setup.buttons.set([None; 5]);
+            self.imports.draw(atlas, batch);
+            return;
+        }
+        horizon_client::ui_theme::draw_mojang_loading(atlas, batch, "", 0.0, dark);
+        #[cfg(target_os = "android")]
+        if self.setup.form.is_none() {
+            self.setup.buttons.set([None; 5]);
+            self.imports.draw(atlas, batch);
+            return;
+        }
+        let mut ui = Ui::new(atlas, batch, (-1.0, -1.0));
+        let (w, h) = (ui.w, ui.h);
+        if let Some(form) = &self.setup.form {
+            ui.fill(0., 0., w, h, color::hex(0x000000, 96));
+            let mut drawn = [None; 5];
+            #[cfg(target_os = "android")]
+            let available_h =
+                (h - horizon_client::android::ime_height() as f32 / ui.density).max(320.);
+            #[cfg(not(target_os = "android"))]
+            let available_h = h;
+            form.draw(&mut ui, &mut drawn, available_h);
+            ui.finish();
+            self.setup.buttons.set(drawn);
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let (title, body, note) = texts(&step);
+            ui.fill(0.0, 0.0, w, h, color::hex(0x000000, 96));
+            let actions = buttons(&step);
+            let three = actions.len() >= 3;
+            let card_w = (w - 48.0).min(if three { 660.0 } else { 520.0 });
+            let pad = 24.0;
+            let inner = card_w - 2.0 * pad;
+            let mut lines = wrap(&ui, 14.0, &body, inner);
+            if lines.len() > 9 {
+                lines.truncate(8);
+                lines.push("...".into());
+            }
+            let note = note.map(|n| wrap(&ui, 12.0, &n, inner));
+            let code = match &step {
+                Step::Code { code, .. } => Some(code.clone()),
+                _ => None,
+            };
+            let button_h = 40.0;
+            let mut card_h = pad + 26.0 + 12.0 + lines.len() as f32 * 21.0;
+            if code.is_some() {
+                card_h += 52.0;
+            }
+            if let Some(note) = &note {
+                card_h += 8.0 + note.len() as f32 * 18.0;
+            }
+            if !actions.is_empty() {
+                card_h += 22.0 + button_h;
+                if actions.len() > 3 {
+                    card_h += button_h + 12.;
+                }
+            }
+            card_h += pad;
+            let (x, y) = ((w - card_w) / 2.0, ((h - card_h) / 2.0).max(8.0));
+            let white_card = color::hex(0xFFFFFF, 255);
+            let card_border = color::hex(0xD4D4D8, 255);
+            let black_text = color::hex(0x000000, 255);
+            let body_text = color::hex(0x18181B, 255);
+            let muted_text = color::hex(0x52525B, 255);
+            ui.rounded(x, y, card_w, card_h, 14.0, white_card);
+            ui.border(x, y, card_w, card_h, 14.0, card_border);
+            ui.text(Face::Semibold, 18.0, x + pad, y + pad, black_text, title);
+            let mut ty = y + pad + 26.0 + 12.0;
+            for line in &lines {
+                ui.text(Face::Regular, 14.0, x + pad, ty, body_text, line);
+                ty += 21.0;
+            }
+            if let Some(code) = &code {
+                ui.text_centered(
+                    Face::Semibold,
+                    30.0,
+                    x + card_w / 2.0,
+                    ty + 8.0,
+                    black_text,
+                    code,
+                );
+                ty += 52.0;
+            }
+            if let Some(note) = &note {
+                ty += 8.0;
+                for line in note {
+                    ui.text(Face::Regular, 12.0, x + pad, ty, muted_text, line);
+                    ty += 18.0;
+                }
+            }
+            let mut drawn = [None; 5];
+            let shown: Vec<_> = actions.iter().collect();
+            if !shown.is_empty() {
+                let by = y + card_h
+                    - pad
+                    - button_h
+                    - if shown.len() > 3 {
+                        button_h + 12.
+                    } else {
+                        0.
+                    };
+                let columns = if shown.len() > 3 { 2 } else { shown.len() };
+                let bw = (inner - 12.0 * (columns - 1) as f32) / columns as f32;
+                for (i, (text, action)) in shown.iter().enumerate() {
+                    let bx = x + card_w - pad - bw - (bw + 12.0) * (i % columns) as f32;
+                    let rect = [
+                        bx,
+                        by + (i / columns) as f32 * (button_h + 12.),
+                        bw,
+                        button_h,
+                    ];
+                    let primary = i == 0;
+                    let (fill, ink) = if primary {
+                        (color::hex(0x111111, 255), color::hex(0xFFFFFF, 255))
+                    } else {
+                        (color::hex(0xE4E4E7, 255), color::hex(0x000000, 255))
+                    };
+                    ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, fill);
+                    ui.text_centered(
+                        Face::Semibold,
+                        15.0,
+                        rect[0] + rect[2] / 2.0,
+                        rect[1] + (rect[3] - 15.0) / 2.0 - 2.0,
+                        ink,
+                        text,
+                    );
+                    drawn[i] = Some((rect, *action));
+                }
+            }
+            if matches!(step, Step::Start) && self.vanilla_root.exists() {
+                for (i, line) in wrap(&ui, 11.0, failure, card_w).iter().take(2).enumerate() {
+                    let ly = y + card_h + 14.0 + i as f32 * 15.0;
+                    ui.text(
+                        Face::Regular,
+                        11.0,
+                        x,
+                        ly,
+                        color::hex(0xFFFFFF, 200),
+                        line,
+                    );
+                }
+            }
+            ui.finish();
+            self.setup.buttons.set(drawn);
+        }
+        // The inbox's banner over it all, since the setup polls the inbox too: what its file
+        // picker, or Horizon Android's folder, added.
+        self.imports.draw(atlas, batch);
+    }
+
+    pub(super) fn setup_key_event(&mut self, event: &winit::event::KeyEvent) -> bool {
+        use winit::keyboard::{KeyCode, PhysicalKey};
+        let PhysicalKey::Code(key) = event.physical_key else {
+            return self.setup.form.is_some();
+        };
+        if event.state != winit::event::ElementState::Pressed {
+            self.setup.held.remove(&key);
+            return self.setup.form.is_some();
+        }
+        self.setup.held.insert(key);
+        if self.setup.form.is_some() {
+            match key {
+                KeyCode::Escape => self.setup_action(Action::AccountBack),
+                KeyCode::Enter | KeyCode::NumpadEnter => self.setup_action(Action::SubmitForm),
+                _ => {
+                    let ctrl = self.setup.held.contains(&KeyCode::ControlLeft)
+                        || self.setup.held.contains(&KeyCode::ControlRight);
+                    let shift = self.setup.held.contains(&KeyCode::ShiftLeft)
+                        || self.setup.held.contains(&KeyCode::ShiftRight);
+                    self.setup
+                        .form
+                        .as_mut()
+                        .unwrap()
+                        .key(key, event.text.as_deref(), ctrl, shift);
+                }
+            }
+            return true;
+        }
+        if key == KeyCode::Escape
+            && matches!(
+                accounts::state(),
+                State::Starting | State::Progress(_) | State::Code { .. }
+            )
+        {
+            self.setup_action(Action::CancelSignIn);
+            return true;
+        }
+        false
+    }
+
+    /// A finger lifted on a button acts.
+    pub(super) fn setup_touch(&mut self, touch: &Touch) {
+        let Some(window) = &self.window else { return };
+        let size = window.inner_size();
+        let density = setup_density(size.width, size.height);
+        let p = [
+            touch.location.x as f32 / density,
+            touch.location.y as f32 / density,
+        ];
+        let inside = |r: [f32; 4]| {
+            p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
+        };
+        let on_button = self
+            .setup
+            .buttons
+            .get()
+            .into_iter()
+            .flatten()
+            .any(|(r, _)| inside(r));
+        if touch.phase != TouchPhase::Ended {
+            return;
+        }
+        if touch.phase == TouchPhase::Ended
+            && !on_button
+            && let Some(form) = &mut self.setup.form
+        {
+            if let Some(i) = form
+                .rects
+                .get()
+                .iter()
+                .position(|r| r[2] > 0. && inside(*r))
+            {
+                form.focus(i);
+            } else {
+                form.hide();
+            }
+            return;
+        }
+        self.setup_action_at(&inside);
+    }
+
+    fn setup_action_at(&mut self, inside: &impl Fn([f32; 4]) -> bool) {
+        let hit = self
+            .setup
+            .buttons
+            .get()
+            .into_iter()
+            .flatten()
+            .find(|(r, _)| inside(*r));
+        let Some((_, action)) = hit else { return };
+        self.setup_action(action);
+    }
+    fn setup_action(&mut self, action: Action) {
+        match action {
+            Action::Ely => {
+                self.setup.provider = Some(Kind::Ely);
+                self.setup.dismiss_signin_error = true;
+                self.setup.cancelled = true;
+                self.setup.form = Some(Form::new(Kind::Ely));
+            }
+            Action::SubmitForm => {
+                if let Some(form) = &mut self.setup.form {
+                    let kind = form.kind;
+                    if form.submit() {
+                        self.setup.form = None;
+                        self.setup.dismiss_signin_error = false;
+                        self.setup.cancelled = false;
+                        self.setup.provider = Some(kind);
+                        self.setup.offline_saved = kind == Kind::Offline;
+                    }
+                }
+            }
+            Action::AccountBack => {
+                self.setup.form = None;
+                self.setup.dismiss_signin_error = true;
+                self.setup.offline_asked = false;
+                self.setup.cancelled = true;
+            }
+            Action::Reveal => {
+                if let Some(form) = &mut self.setup.form {
+                    form.reveal();
+                }
+            }
+            Action::Register => {
+                let _ = horizon_client::platform::open_link("https://account.ely.by/register");
+            }
+            Action::CancelSignIn => {
+                accounts::cancel();
+                self.setup.cancelled = true;
+                self.setup.dismiss_signin_error = true;
+            }
+            #[cfg(target_os = "android")]
+            Action::Folder => match folder_offer(&self.setup) {
+                Some(super::files_offer::Stage::Restart) => {
+                    super::files_offer::restart_moving_files()
+                }
+                _ => {
+                    crate::android::open_file_access_settings();
+                }
+            },
+            #[cfg(target_os = "android")]
+            Action::FolderLater => {}
+            #[cfg(target_os = "android")]
+            Action::Horizon => {
+                let _ = crate::android::import_horizon_android();
+            }
+            #[cfg(target_os = "android")]
+            Action::HorizonDone => {
+                // Brought over or skipped, it is answered: the title doesn't ask on every start.
+                let _ = std::fs::write(horizon_answered(), b"");
+                HORIZON_LATER.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Action::SignIn => {
+                self.setup.form = None;
+                self.setup.provider = None;
+                self.setup.dismiss_signin_error = false;
+                self.setup.cancelled = false;
+                self.setup.offline_asked = false;
+                accounts::sign_in();
+            }
+            Action::Offline => self.setup.offline_asked = true,
+            Action::PlayOffline => {
+                self.setup.offline_asked = false;
+                self.setup.form = Some(Form::new(Kind::Offline));
+                self.setup.provider = Some(Kind::Offline);
+            }
+            Action::NotOffline => self.setup.offline_asked = false,
+            Action::OpenLink => {
+                if let State::Code { link, .. } = accounts::state()
+                    && !horizon_client::platform::open_link(&link).unwrap_or(false)
+                {
+                    log::warn!("Horizon: no browser opened {link}");
+                }
+            }
+            Action::CopyCode => {
+                if let State::Code { code, .. } = accounts::state() {
+                    let _ = horizon_client::platform::clipboard_set(&code);
+                }
+            }
+            Action::ConfirmDownload => {
+                self.setup.cancelled = false;
+                self.setup.last_error_notif = None;
+                accounts::download_files();
+            }
+            Action::CancelDownload => {
+                self.setup.cancelled = true;
+            }
+            Action::Pick => {
+                if !horizon_client::platform::pick_file() {
+                    log::warn!("Horizon: no file picker to import resources with");
+                }
+            }
+            Action::Retry => match (preparer::stage(), accounts::files()) {
+                (Stage::Failed(_) | Stage::Idle, Files::Ready) => {
+                    preparer::start(self.vanilla_root.clone())
+                }
+                (_, Files::NeedsConfirm { .. }) => {
+                    self.setup.cancelled = false;
+                    self.setup.last_error_notif = None;
+                    accounts::download_files();
+                }
+                (_, Files::Failed(_)) => {
+                    self.setup.cancelled = false;
+                    self.setup.last_error_notif = None;
+                    accounts::probe_download_size();
+                }
+                _ if self.setup.provider == Some(Kind::Ely) => self.setup_action(Action::Ely),
+                _ if self.setup.provider == Some(Kind::Offline) => {
+                    self.setup.form = Some(Form::new(Kind::Offline));
+                }
+                _ => self.setup_action(Action::SignIn),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+    use std::time::Instant;
+    #[test]
+    fn first_start_offers_both_providers_offline_and_import_without_losing_diagnostics_slot() {
+        let actions: Vec<_> = buttons(&Step::Start).into_iter().map(|(_, a)| a).collect();
+        assert!(actions.contains(&Action::SignIn));
+        assert!(actions.contains(&Action::Ely));
+        assert!(actions.contains(&Action::Offline));
+        assert!(actions.contains(&Action::Pick));
+        assert_eq!(actions.len(), 4);
+    }
+    #[test]
+    fn cancelled_setup_does_not_trap_a_saved_profile_in_talking() {
+        let setup = Setup {
+            cancelled: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            account_step(&setup, State::OfflineProfile("Local".into())),
+            Step::Start
+        );
+        let a = accounts::Account {
+            provider: accounts::Provider::Ely,
+            uuid: "0123456789abcdef0123456789abcdef".into(),
+            name: "Player".into(),
+            skin: None,
+            cape: None,
+        };
+        assert_eq!(account_step(&setup, State::SignedIn(a)), Step::Start);
+    }
+    #[test]
+    fn setup_keeps_the_actual_provider_progress_and_error() {
+        let setup = Setup {
+            provider: Some(Kind::Ely),
+            ..Default::default()
+        };
+        assert_eq!(
+            account_step(&setup, State::Starting),
+            Step::Talking(tr("ely_working"))
+        );
+        let error = account_step(
+            &setup,
+            State::Failed("starexx.account.error.ely_otp_needed".into()),
+        );
+        assert!(matches!(error, Step::SignInFailed(_)));
+        let actions = buttons(&error);
+        assert!(actions.iter().any(|(_, a)| *a == Action::AccountBack));
+        let stage = accounts::SignInStage::Ownership;
+        assert_eq!(
+            account_step(&Setup::default(), State::Progress(stage)),
+            Step::Talking(horizon_client::lang::get(stage.key()))
+        );
+    }
+
+    #[test]
+    fn setup_loading_display_reports_real_download_extract_and_prepare_progress() {
+        let dl = accounts::Progress {
+            files: 20,
+            files_total: 40,
+            bytes: 50_000_000,
+            bytes_total: 100_000_000,
+            downloaded_bytes: 50_000_000,
+            transfer_started: Some(Instant::now()),
+            last_transfer: None,
+        };
+        let (label, frac) = stage_display(&Step::Download(dl), 0.0, "Loading menu", 0.0, false);
+        assert!(label.starts_with("Downloading game files"));
+        assert!((frac - 0.5).abs() < 1e-4);
+
+        let (label, frac) = stage_display(
+            &Step::Java(19_000_000, 38_000_000, None),
+            0.0,
+            "",
+            0.0,
+            false,
+        );
+        assert!(label.starts_with("Downloading Java runtime"));
+        assert!((frac - 0.5).abs() < 1e-4);
+
+        let (label, frac) = stage_display(&Step::Unpacking, 0.0, "", 0.0, false);
+        assert_eq!(label, "Extracting Java runtime...");
+        assert_eq!(frac, 0.0);
+
+        let (label, frac) = stage_display(
+            &Step::Preparing("Exporting blocks".into()),
+            0.72,
+            "",
+            0.0,
+            false,
+        );
+        assert_eq!(label, "Preparing: Exporting blocks (72%)");
+        assert!((frac - 0.72).abs() < 1e-4);
+
+        let (label, frac) = stage_display(&Step::Done, 1.0, "Loading assets", 0.35, true);
+        assert_eq!(label, "Loading assets");
+        assert!((frac - 0.35).abs() < 1e-4);
+    }
+}
+
+fn stage_display(
+    step: &Step,
+    prepare_frac: f32,
+    boot_line: &str,
+    boot_frac: f32,
+    starting: bool,
+) -> (String, f32) {
+    if starting || matches!(step, Step::Done) {
+        return (boot_line.to_owned(), boot_frac);
+    }
+    match step {
+        Step::CheckingFiles => ("Downloading: Checking game files...".into(), 0.0),
+        Step::Download(progress) => {
+            if progress.transfer_started.is_some() && progress.bytes_total > 0 {
+                let frac =
+                    (progress.bytes as f64 / progress.bytes_total as f64).clamp(0.0, 1.0) as f32;
+                (
+                    format!(
+                        "Downloading game files ({} / {} MB) · {}%",
+                        mb(progress.bytes),
+                        mb(progress.bytes_total),
+                        (frac * 100.0).round() as u32
+                    ),
+                    frac,
+                )
+            } else {
+                let frac = if progress.files_total > 0 {
+                    (progress.files as f32 / progress.files_total as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (
+                    format!(
+                        "Downloading: Checking files ({} / {})",
+                        progress.files, progress.files_total
+                    ),
+                    frac,
+                )
+            }
+        }
+        Step::Java(done, total, _) => {
+            let frac = if *total > 0 {
+                (*done as f64 / *total as f64).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            let label = if *total > 0 {
+                format!(
+                    "Downloading Java runtime ({} / {} MB) · {}%",
+                    mb(*done),
+                    mb(*total),
+                    (frac * 100.0).round() as u32
+                )
+            } else {
+                "Downloading Java runtime...".into()
+            };
+            (label, frac)
+        }
+        Step::Unpacking => ("Extracting Java runtime...".into(), 0.0),
+        Step::Preparing(line) => {
+            let frac = prepare_frac.clamp(0.0, 1.0);
+            let pct = (frac * 100.0).round() as u32;
+            let label = if line.is_empty() {
+                format!("Preparing game files... {pct}%")
+            } else {
+                format!("Preparing: {line} ({pct}%)")
+            };
+            (label, frac)
+        }
+        _ => (boot_line.to_owned(), boot_frac),
+    }
+}
