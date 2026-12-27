@@ -7,6 +7,19 @@ pub(in crate::game) mod app_hook;
 use app_hook::GameApp;
 use horizon_client::graphics::GraphicsApi;
 
+/// The event loop; on Android, bound to the activity (`horizon_client::android`).
+pub(super) fn event_loop() -> Result<EventLoop<()>> {
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        Ok(EventLoop::builder()
+            .with_android_app(crate::android::android_app())
+            .build()?)
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(EventLoop::new()?)
+}
+
 /// The window system ended the event loop with a failure (on Linux, a compositor dropping the
 /// connection after a protocol error) while fullscreen was on: the next start opens windowed, so a
 /// fullscreen the system can't show doesn't crash every launch (#2904).
@@ -41,7 +54,7 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
     #[cfg(target_os = "macos")]
     app_nap::keep_away();
     let mut app = app_hook::app_for(game);
-    let result = EventLoop::new()?.run_app(&mut app);
+    let result = event_loop()?.run_app(&mut app);
     game = app.into_game();
     narrator::stop();
     leave_fullscreen_after(&result, &mut game.settings);

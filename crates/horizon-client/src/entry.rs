@@ -27,7 +27,11 @@ pub fn prepare() -> Startup {
     game::exit_if_supervisor_is_gone();
     let result: crate::Result<_> = (|| {
         let mut command = std::process::Command::new(std::env::current_exe()?);
+        #[cfg(not(target_os = "android"))]
         command.args(std::env::args_os().skip(1));
+        // The process has no command line: `horizon-args.txt`'s, read by `android::main`.
+        #[cfg(target_os = "android")]
+        command.args(crate::android::args());
         let launch = LaunchArguments::for_command(&command)?;
         let options = game::Options::validate(launch.clone())?;
         Ok((launch, options))
@@ -186,6 +190,13 @@ pub fn start<G>(
     if !is_convert {
         crash::install(home.clone(), side);
     }
+    if let Some(after_log) = AFTER_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+    {
+        after_log();
+    }
     if horizon_world::native_load_hooks::install(
         horizon_world::native_load_hooks::NativeLoadHooks {
             item_ability_default: horizon_items::item_abilities::vanilla_can_perform,
@@ -253,6 +264,10 @@ pub fn start<G>(
         // A bad command line is the caller's mistake, not a crash: no report.
         let missing_mods = game::dedicated::is_missing_mods_refusal(error.as_ref());
         let usage = error.is::<game::UsageError>() || missing_mods;
+        #[cfg(target_os = "android")]
+        if !usage {
+            crate::diagnostics::fatal_error(&error.to_string());
+        }
         if is_convert {
             eprintln!("Horizon: {error}");
         } else if !missing_mods {
@@ -270,6 +285,10 @@ pub fn start<G>(
             eprintln!("Press Enter to close.");
             let _ = std::io::stdin().read_line(&mut String::new());
         }
+        // The activity ends first, and the process without the C library's exit handlers.
+        #[cfg(target_os = "android")]
+        crate::android::finish_and_exit();
+        #[cfg(not(target_os = "android"))]
         std::process::exit(if usage {
             game::exit_code::USAGE
         } else {

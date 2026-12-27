@@ -21,15 +21,14 @@ horizon-client = { path = "../horizon-client", default-features = false, feature
 # What the desktop's mod host installs before the engine starts (android_lib.rs `install_platform`).
 horizon-engine-slots = { path = "../horizon-engine-slots" }
 mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api" }
-mod_points = { package = "horizon-mod-points", path = "../horizon-mod-points" }
 mod_render = { package = "horizon-mod-render", path = "../horizon-mod-render" }
+horizon-pack-formats = { path = "../horizon-pack-formats" }
+horizon-chunk-native = { path = "../horizon-chunk-native" }
+horizon-antidupe = { path = "../horizon-antidupe" }
+horizon-chat-filter = { path = "../horizon-chat-filter" }
 # The NativeActivity glue (android-activity): `android_main` gets the app.
 winit = { version = "0.30.13", features = ["android-native-activity"] }
 jni = "0.21.1"
-# The native mod libraries' loading, as the desktop's mod host loads them (`load_code`, android_lib.rs
-# `start`). Starexx runs no WebAssembly mods since 2026-11-20.
-horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
-# The packages of the native mod libraries the phone loads (android_lib.rs `native_libraries`).
 horizon-mod-package = { path = "../horizon-mod-package" }
 
 [features]
