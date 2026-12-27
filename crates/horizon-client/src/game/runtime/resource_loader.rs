@@ -432,6 +432,9 @@ pub(super) fn run_loading(
         menu,
         device_recoveries: 0,
         error: None,
+        failure: None,
+        imports: Default::default(),
+        setup: Default::default(),
     };
     // As in `run_event_loop`, which only automated runs go through: before AppKit's loop runs.
     #[cfg(target_os = "macos")]

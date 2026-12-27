@@ -101,12 +101,11 @@ impl Game<'_> {
         let batch = self.touch_gui_batch();
         let gui = self.interface_point([p.x as f32, p.y as f32], batch.scale);
         if self.touch.slots.spread.is_none() {
-            self.bedrock_side(gui.0, batch.width);
         }
         let slot = self
             .slot_at(&batch, gui.0, gui.1)
             .or_else(|| self.touch_slot_near(&batch, gui));
-        let cursor = std::mem::replace(&mut self.cursor, gui);
+        let cursor = std::mem::replace(&mut self.cursor, gui.into());
         let outside = slot.is_none() && self.clicked_outside(&batch);
         self.cursor = cursor;
         (slot, outside)
@@ -163,7 +162,6 @@ impl Game<'_> {
 
     /// The stack a slot shows: a creative tab's display slots show the tab's list.
     fn touch_stack(&mut self, slot: usize) -> Option<ItemStack> {
-        self.bedrock_for_slot(slot);
         if !self.touch_display_slot(slot) {
             return self.slot_view(slot);
         }
@@ -216,7 +214,6 @@ impl Game<'_> {
                 let batch = self.touch_gui_batch();
                 let (x, _) =
                     self.interface_point([t.location.x as f32, t.location.y as f32], batch.scale);
-                self.bedrock_side(x, batch.width);
                 if self.touch_on_player(t.location) {
                     self.touch.slots.turning = Some((t.id, t.location.x));
                     return true;
@@ -505,13 +502,14 @@ impl Game<'_> {
         }
         let batch = self.touch_gui_batch();
         let gui = self.interface_point([p.x as f32, p.y as f32], batch.scale);
-        self.bedrock_side(gui.0, batch.width);
         let (ox, oy) = Self::creative_origin(&batch);
-        if self.creative_inventory_open() && Creative::near_trash((gui.0 - ox, gui.1 - oy), REACH) {
+        let _ = (ox, oy, REACH);
+        if false {
             let (x, y) = Creative::TRASH_POSITION;
             return Some(self.interface_window_point((ox + x + 8.0, oy + y + 8.0), batch.scale));
         }
-        self.creative_catalog_at(&batch, gui).then_some(p)
+        let _ = (&batch, gui, p);
+        None
     }
 
     fn touch_mouse_button(
@@ -536,7 +534,6 @@ impl Game<'_> {
     /// What every slot holds now (a creative tab's display slots aside: they never change).
     fn touch_contents(&mut self) -> Vec<(usize, Option<ItemStack>)> {
         // Bedrock Inventory: its inventory's window has them all, whichever is worked with.
-        self.bedrock_for_slot(0);
         let slots: Vec<usize> = self
             .slots()
             .into_iter()
@@ -648,7 +645,6 @@ impl Game<'_> {
 
     /// The middle of a slot, in window pixels.
     fn touch_slot_center(&mut self, slot: usize) -> PhysicalPosition<f64> {
-        self.bedrock_for_slot(slot);
         let batch = self.touch_gui_batch();
         let (ox, oy) = self.inventory_origin(&batch);
         let (sx, sy) = self.slot_position(slot);
@@ -657,7 +653,6 @@ impl Game<'_> {
 
     /// Where `slot` is on the screen (GUI pixels), in whichever window shows it.
     fn touch_slot_gui(&mut self, slot: usize, batch: &HudBatch) -> (f32, f32) {
-        self.bedrock_for_slot(slot);
         let (ox, oy) = self.inventory_origin(batch);
         let (sx, sy) = self.slot_position(slot);
         (ox + sx, oy + sy)

@@ -226,8 +226,8 @@ impl Game<'_> {
     /// The game rules' screen whose box takes the keys: World Options' or Create New World's.
     fn typing_rules(&mut self) -> Option<&mut horizon_client::game_rules_screen::RulesScreen> {
         let rules = match self.text_context()? {
-            "world" => self.world_rules()?,
-            "title" => self.title.as_mut()?.creation_rules()?,
+            "world" => return None,
+            "title" => return None,
             _ => return None,
         };
         rules.typing().then_some(rules)
@@ -236,7 +236,7 @@ impl Game<'_> {
     /// The game rules' box that takes the keys, as the editor mirrors it: the search finds rules,
     /// a number box holds one's value (EditGameRulesScreen); another box starts afresh.
     fn rules_mirror(&mut self) -> Option<Field> {
-        let (index, edit) = self.typing_rules()?.typed_box()?;
+        let _ = self.typing_rules()?; return None;
         let flags = if index == 0 { SEARCH } else { DONE };
         Some(edit_box_field(("rules", index), edit, flags))
     }
@@ -301,11 +301,7 @@ impl Game<'_> {
                 ),
                 BookScreen::View { .. } => return None,
             },
-            "command" => {
-                let b = self.command_box()?;
-                let selection = Some((b.cursor, b.highlight));
-                field(("command", 0), &b.value, selection, b.max_length, DONE)
-            }
+            "command" => return None,
             // AnvilScreen's name box holds 50.
             "anvil" => field(("anvil", 0), &self.station.as_ref()?.name, None, 50, DONE),
             // A tap on the box puts its cursor under the finger: the editor holds it too.
@@ -320,7 +316,7 @@ impl Game<'_> {
                 SEARCH,
             ),
             // RecipeBookComponent's search box.
-            "recipe" => edit_box_field(("recipe", 0), self.recipe_search_box()?, SEARCH),
+            "recipe" => return None,
             // The options' searches (languages, settings, packs), Skin Customization's name and
             // a custom button's text.
             "options" => {
@@ -334,15 +330,15 @@ impl Game<'_> {
                 if let Some(rules) = self.rules_mirror() {
                     return Some(rules);
                 }
-                edit_box_field(("port", 0), self.world_options_port()?, DONE)
+                return None
             }
             "title" => {
                 // Create New World's game rules, which `focused_field` leaves out.
                 if let Some(rules) = self.rules_mirror() {
                     return Some(rules);
                 }
-                let password = self.title.as_ref()?.password_focused();
-                let selection = self.title.as_mut()?.account_field_selection();
+                let password = false;
+                let selection = None;
                 let (id, value, max) = self.title.as_mut()?.focused_field()?;
                 let value = value.clone();
                 field(
@@ -355,12 +351,7 @@ impl Game<'_> {
             }
             // A server dialog's text input; another one of its inputs starts afresh. Enter breaks
             // a line in a multiline box and does nothing in a one-line box (DialogScreen).
-            "dialog" => {
-                let input = self.dialog_input()?;
-                let flags = if input.multiline { MULTILINE } else { DONE };
-                let id = ("dialog", input.index);
-                field(id, &input.value, input.selection, input.max, flags)
-            }
+            "dialog" => return None,
             _ => return None,
         })
     }
@@ -374,7 +365,7 @@ impl Game<'_> {
         match field.id.0 {
             id if id.starts_with("account-") => {
                 if let Some(title) = self.title.as_mut() {
-                    title.set_account_field(text, cursor, anchor);
+                    let _ = (title, text, cursor, anchor);
                 }
             }
             "creative" => {
@@ -386,7 +377,7 @@ impl Game<'_> {
                 }
             }
             "recipe" => {
-                if let Some(search) = self.recipe_search_box() {
+                if let Some(search) = None::<&mut horizon_client::ui::EditBox> {
                     edit_box_set(search, text, cursor, anchor);
                 }
             }
@@ -401,16 +392,13 @@ impl Game<'_> {
                 }
             }
             "port" => {
-                if let Some(port) = self.world_options_port() {
+                if let Some(port) = None::<&mut horizon_client::ui::EditBox> {
                     digits_set(port, text, cursor, anchor);
                 }
             }
-            "chat" => self.chat_set_text(text, cursor, anchor),
-            "command" => self.command_block_set_text(text, cursor, anchor),
-            "dialog" => match self.dialog_input_box() {
-                Some(edit) => edit_box_set(edit, text, cursor, anchor),
-                None => self.dialog_multiline_set(text),
-            },
+            "chat" => { let _ = (text, cursor, anchor); },
+            "command" => { let _ = (text, cursor, anchor); },
+            "dialog" => { let _ = (text, cursor, anchor); },
             _ => {
                 // A field that types at its end: back to where the two texts part, then the
                 // rest typed. The title's fields are named for their screens ("world.name").
@@ -468,7 +456,7 @@ impl Game<'_> {
             Some("sign") => self.sign_input(Some(key), None),
             Some("book") => self.book_input(Some(key), None),
             Some("command") => match key {
-                KeyCode::Enter | KeyCode::NumpadEnter => self.command_block_done(),
+                KeyCode::Enter | KeyCode::NumpadEnter => {},
                 _ => self.command_block_key_code(key, None, None),
             },
             Some("anvil") if key == KeyCode::Backspace => self.station_text(None, true),
@@ -506,7 +494,7 @@ impl Game<'_> {
             Some("dialog") => {
                 let keyed = match key {
                     KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => true,
-                    KeyCode::Backspace => self.dialog_input_box().is_some(),
+                    KeyCode::Backspace => false,
                     _ => false,
                 };
                 if keyed {

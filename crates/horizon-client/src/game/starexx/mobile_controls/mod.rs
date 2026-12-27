@@ -1308,7 +1308,7 @@ impl Game<'_> {
             } else {
                 id
             };
-            self.pad_synthetic_event(
+            self.handle_window_event(
                 events,
                 id,
                 WindowEvent::MouseInput {
@@ -1320,6 +1320,7 @@ impl Game<'_> {
                         ElementState::Released
                     },
                 },
+                InputOrigin::User,
             );
             if !right && !down {
                 self.touch_field_click();
@@ -1757,7 +1758,7 @@ impl Game<'_> {
             id,
             WindowEvent::CursorMoved {
                 device_id: t.device_id,
-                position: self.interface_window_point(self.cursor, b.scale),
+                position: self.interface_window_point(self.cursor.input(), b.scale),
             },
             InputOrigin::User,
         );

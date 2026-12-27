@@ -42,6 +42,10 @@ impl SkinModels {
         self.entries.insert(key, (self.clock, model));
     }
 
+    pub(in crate::game) fn forget(&mut self, key: &(String, bool)) {
+        self.entries.remove(key);
+    }
+
     #[cfg(test)]
     fn len(&self) -> usize {
         self.entries.len()

@@ -96,7 +96,6 @@ impl Game<'_> {
 
     pub(super) fn export_diagnostics(&mut self) {
         // The performance test's averages up to now go in the report.
-        self.perf_lab_save(true);
         export_diagnostics();
     }
     pub(super) fn open_diagnostics(&mut self) {

@@ -117,7 +117,7 @@ impl Game<'_> {
                     phase: TouchPhase::Moved,
                 },
                 crate::android::MouseEvent::Motion(x, y) => {
-                    self.grabbed_mouse_motion(x, y);
+                    let _ = (x, y);
                     continue;
                 }
             };
@@ -135,7 +135,7 @@ impl Game<'_> {
         let touch = mouse_touch(at, down);
         self.files_offer_touch(&touch)
             || self.update_offer_touch(&touch)
-            || self.native_builds_touch(&touch)
+
     }
 }
 

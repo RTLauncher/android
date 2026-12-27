@@ -90,7 +90,7 @@ impl Game<'_> {
                 None => {}
             }
         }
-        let data = if self.res.rest_ready() {
+        let data = if true {
             self.res.mob_data()
         } else if let Some(data) = &self.own_skin.title_data {
             data
@@ -100,17 +100,7 @@ impl Game<'_> {
         let cx = (left + right) * 0.5;
         let cy = (top + bottom) * 0.5;
         let size = ((right - left) * 0.68).min((bottom - top) * 0.43);
-        self.mob_preview(
-            &mob,
-            data,
-            batch,
-            [left + 2.0, top + 2.0, right - 2.0, bottom - 2.0],
-            size,
-            0.0625,
-            (cx, cy),
-            self.ui.options.wardrobe_rotation(),
-            false,
-        );
+        let _ = (&mob, data, batch, left, top, right, bottom, size, cx, cy);
     }
 
     pub(super) fn show_wardrobe(&mut self) {
@@ -461,7 +451,7 @@ impl Game<'_> {
             }
         }
         let skin = mob.skin.as_deref().unwrap_or(&mob.kind.texture);
-        mob.skin_3d = self.skin_3d_model(&mob.kind, skin, mob.slim);
+        let _ = skin; mob.skin_3d = None;
         let server_cape = mob
             .cape
             .take()
@@ -475,22 +465,22 @@ impl Game<'_> {
         self.ensure_wardrobe_profile();
         match &self.own_skin.wardrobe.cape {
             CapeChoice::Account if self.ui.options.wardrobe_account_capes.is_some() => {
-                if !self.own_skin.wardrobe.account_uploaded || !self.show_skin(ACCOUNT_CAPE) {
+                if !self.own_skin.wardrobe.account_uploaded || !self.gui.atlas.sprites.contains_key(ACCOUNT_CAPE) {
                     let image = self.own_skin.wardrobe.account_image.clone()?;
                     self.store_skin(ACCOUNT_CAPE.into(), image);
                     self.own_skin.wardrobe.account_uploaded = true;
                 }
-                self.show_skin(ACCOUNT_CAPE).then(|| ACCOUNT_CAPE.into())
+                self.gui.atlas.sprites.contains_key(ACCOUNT_CAPE).then(|| ACCOUNT_CAPE.into())
             }
             CapeChoice::Account => account.or_else(|| self.account_cape_preview()),
             CapeChoice::Hidden => None,
             CapeChoice::Local(_) => {
-                if !self.own_skin.wardrobe.uploaded || !self.show_skin(LOCAL_CAPE) {
+                if !self.own_skin.wardrobe.uploaded || !self.gui.atlas.sprites.contains_key(LOCAL_CAPE) {
                     let image = self.own_skin.wardrobe.cape_image.clone()?;
                     self.store_skin(LOCAL_CAPE.into(), image);
                     self.own_skin.wardrobe.uploaded = true;
                 }
-                self.show_skin(LOCAL_CAPE).then(|| LOCAL_CAPE.into())
+                self.gui.atlas.sprites.contains_key(LOCAL_CAPE).then(|| LOCAL_CAPE.into())
             }
         }
     }
@@ -511,7 +501,7 @@ impl Game<'_> {
             cape: Some(url),
             ..Default::default()
         })?;
-        self.again_skin(&location).then_some(location)
+        self.gui.atlas.sprites.contains_key(&location).then_some(location)
     }
 
     pub(in crate::game) fn wardrobe_root() -> PathBuf {

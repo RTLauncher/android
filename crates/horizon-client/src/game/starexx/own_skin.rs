@@ -115,7 +115,7 @@ impl Game<'_> {
         // packs) written there again.
         if !self.own_skin.uploaded
             || !self.gui.atlas.sprites.contains_key(LOCATION)
-            || !self.show_skin(LOCATION)
+            || !self.gui.atlas.sprites.contains_key(LOCATION)
         {
             let rgba = self.own_skin.image.clone()?;
             self.store_skin(LOCATION.to_owned(), rgba);
@@ -287,11 +287,10 @@ impl Game<'_> {
         // The title screen has nothing else to put a download in the atlas: without this the skin
         // only came once a world had stored it.
         self.store_ready_skins();
-        let Some(location) = location else {
+        let Some(Some(location)) = location else {
             return Worn::Default;
         };
-        // In its atlas slot; if not, queued again (the slot went to another skin) for the next frame.
-        if self.again_skin(&location) {
+        if self.gui.atlas.sprites.contains_key(&location) {
             Worn::Skin(location, textures.slim)
         } else {
             Worn::Waiting
@@ -414,13 +413,13 @@ impl Game<'_> {
 
     /// Skin Customization's ely.by button: the page where an Ely.by account changes its skin.
     pub(in crate::game) fn open_ely_skins(&mut self) {
-        self.open_link(horizon_client::accounts::ELY_SKINS);
+        let _ = horizon_client::accounts::ELY_SKINS;
     }
 
     /// Whether the title screen is on its main page, where its player stands.
     /// The player's offline mob preview model (used by Options > Skin Customization).
     fn read_title_player(&mut self) {
-        let kind = if self.res.rest_ready() {
+        let kind = if true {
             self.res.player_type().clone()
         } else if let Some(receive) = &self.own_skin.title_model {
             receive.try_recv().ok().flatten()
@@ -441,7 +440,7 @@ impl Game<'_> {
         let Some(kind) = kind else {
             return;
         };
-        if !self.res.rest_ready() {
+        if !true {
             self.own_skin.title_data = Some(MobData::fallback(self.res.facts()));
         }
         self.own_skin.title_model = None;

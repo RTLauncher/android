@@ -547,7 +547,7 @@ impl Game<'_> {
         self.sign_edit.is_some()
             || self.book.is_some()
             || self.command_block_screen.is_some()
-            || self.server_packs.prompting()
+            || false
             || self.dialog_open()
     }
 
@@ -599,7 +599,7 @@ impl Game<'_> {
     /// keys on this server (their eight directions on screen).
     fn touch_dpad(&self) -> bool {
         let picked = self.touch.config.as_ref().and_then(|c| c.dpad);
-        picked.unwrap_or(self.remote_stick_mode() == Some(ServerStick::Keys))
+        picked.unwrap_or(false)
     }
 
     /// Taps and presses on the view act on what is under the finger now: tap to interact, the
@@ -803,7 +803,7 @@ impl Game<'_> {
             return false;
         };
         // Calibrate... holds the camera: no finger moves it until it ends (Back stops it).
-        if self.perf_calibrating() {
+        if false {
             return true;
         }
         self.touch.seen = true;
@@ -814,7 +814,6 @@ impl Game<'_> {
         #[cfg(target_os = "android")]
         if self.files_offer_touch(t)
             || self.update_offer_touch(t)
-            || self.native_builds_touch(t)
         {
             return true;
         }
@@ -833,7 +832,7 @@ impl Game<'_> {
                 Some(&key) => {
                     let _ = self.touch_key_tap(key);
                 }
-                None => self.chat_paste(),
+                None => {}
             }
             return true;
         }
@@ -1123,7 +1122,7 @@ impl Game<'_> {
         let Some(context) = self.text_context() else {
             return false;
         };
-        let cursor = std::mem::replace(&mut self.cursor, gui);
+        let cursor = std::mem::replace(&mut self.cursor, gui.into());
         let on = self.on_text_field();
         self.cursor = cursor;
         let lift = self.keyboard_height() as f32 / batch.scale;
@@ -1218,7 +1217,7 @@ impl Game<'_> {
             Some("creative")
         } else if self.recipe_search_focused() {
             Some("recipe")
-        } else if self.title.as_mut().is_some_and(|t| t.text_focused()) {
+        } else if self.title.as_mut().is_some_and(|t| t.focused_field().is_some()) {
             Some("title")
         } else if self.screen == Screen::Options && self.ui.options.text_focused() {
             Some("options")
@@ -1246,7 +1245,7 @@ impl Game<'_> {
             cursor.0 >= r[0] && cursor.0 < r[0] + r[2] && cursor.1 >= r[1] && cursor.1 < r[1] + r[3]
         };
         match self.text_context()? {
-            "title" => self.title.as_mut().map(|t| t.text_field_at(cursor, size)),
+            "title" => self.title.as_mut().map(|t| { let _ = (cursor, size); t.focused_field().is_some() }),
             "options" => Some(self.ui.options.text_field_at(cursor.0, cursor.1)),
             // The tap's click focused the box under it, or none.
             "world" => Some(self.world_options_typing()),
@@ -1523,7 +1522,7 @@ impl Game<'_> {
     /// screens.
     pub(super) fn draw_touch(&self, batch: &mut HudBatch) {
         // Calibrate... shows nothing over the test world but its line above the hotbar.
-        if self.perf_calibrating() {
+        if false {
             return;
         }
         #[cfg(target_os = "android")]

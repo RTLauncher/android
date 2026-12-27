@@ -2357,7 +2357,7 @@ impl Game<'_> {
     /// What a key of the on-screen keyboard does: the same as a typed key in
     /// the field that has focus. Maps OSK output to `TextEntry` and dispatches
     /// through the same sinks; closing rule below is pad-side and unchanged.
-    fn pad_osk_output(&mut self, out: osk::Output) {
+    pub(in crate::game) fn pad_osk_output(&mut self, out: osk::Output) {
         use osk::Output;
         let is_enter = matches!(out, Output::Enter | Output::Done);
         let check_keyboard_close = match out {
