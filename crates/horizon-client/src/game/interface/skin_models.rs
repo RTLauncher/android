@@ -42,8 +42,8 @@ impl SkinModels {
         self.entries.insert(key, (self.clock, model));
     }
 
-    pub(in crate::game) fn forget(&mut self, key: &(String, bool)) {
-        self.entries.remove(key);
+    pub(in crate::game) fn forget(&mut self, skin: &str) {
+        self.entries.retain(|(name, _), _| name != skin);
     }
 
     #[cfg(test)]

@@ -225,20 +225,13 @@ fn digits_set(edit: &mut EditBox, text: &str, cursor: usize, anchor: usize) {
 impl Game<'_> {
     /// The game rules' screen whose box takes the keys: World Options' or Create New World's.
     fn typing_rules(&mut self) -> Option<&mut horizon_client::game_rules_screen::RulesScreen> {
-        let rules = match self.text_context()? {
-            "world" => return None,
-            "title" => return None,
-            _ => return None,
-        };
-        rules.typing().then_some(rules)
+        None
     }
 
     /// The game rules' box that takes the keys, as the editor mirrors it: the search finds rules,
     /// a number box holds one's value (EditGameRulesScreen); another box starts afresh.
     fn rules_mirror(&mut self) -> Option<Field> {
-        let _ = self.typing_rules()?; return None;
-        let flags = if index == 0 { SEARCH } else { DONE };
-        Some(edit_box_field(("rules", index), edit, flags))
+        None
     }
 
     /// The text field shown now as the editor mirrors it; None where there is none, or one the
