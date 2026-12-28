@@ -2157,6 +2157,7 @@ pub enum Page {
     /// SkinCustomizationScreen: the skin layers and Main Hand, and in the game's own options
     /// (`skin_page`) the player's name and own skin (`own_skin`) before them.
     Skin,
+    Wardrobe,
     /// OnlineOptionsScreen: server listing, Realms and friends notifications.
     Online,
     /// Splitscreen: the profile another player joins as (`split_profiles`).
@@ -3457,7 +3458,7 @@ impl OptionsUi {
                 .pack_screen
                 .as_ref()
                 .is_some_and(|p| p.search_focused()),
-            Page::Skin => self.profile_name.is_none() && self.skin.name.focused,
+            Page::Wardrobe => self.profile_name.is_none() && self.skin.name.focused,
             Page::CustomButton(_) => self.custom_send.focused,
             _ => self.settings_search_active(),
         }
@@ -3470,7 +3471,7 @@ impl OptionsUi {
         match self.page() {
             Page::Language => on(&self.language_search),
             Page::Packs => self.pack_screen.as_ref().is_some_and(|p| p.search_at(x, y)),
-            Page::Skin => self.profile_name.is_none() && on(&self.skin.name),
+            Page::Wardrobe => self.profile_name.is_none() && on(&self.skin.name),
             Page::CustomButton(_) => on(&self.custom_send),
             _ => self.settings_search_active() && on(&self.settings_search),
         }
@@ -3488,7 +3489,7 @@ impl OptionsUi {
                 let s = self.pack_screen.as_ref()?.search_field();
                 (2, (s.value.clone(), (s.cursor, s.highlight), s.max_length))
             }
-            Page::Skin => (3, edit(&self.skin.name)),
+            Page::Wardrobe => (3, edit(&self.skin.name)),
             Page::CustomButton(_) => (4, edit(&self.custom_send)),
             _ => (1, edit(&self.settings_search)),
         };
@@ -3530,7 +3531,7 @@ impl OptionsUi {
                 return;
             }
             Page::Language => &mut self.language_search,
-            Page::Skin => &mut self.skin.name,
+            Page::Wardrobe => &mut self.skin.name,
             Page::CustomButton(_) => &mut self.custom_send,
             _ => &mut self.settings_search,
         };
@@ -3540,7 +3541,7 @@ impl OptionsUi {
         }
         edit.set_cursor(anchor, false);
         edit.set_cursor(cursor, true);
-        if changed && !matches!(page, Page::Skin | Page::CustomButton(_)) {
+        if changed && !matches!(page, Page::Wardrobe | Page::CustomButton(_)) {
             self.scroll = 0.0;
         }
     }
@@ -3608,7 +3609,7 @@ impl OptionsUi {
     }
 
     pub fn viewing_wardrobe_capes(&self) -> bool {
-        self.page() == Page::Skin && self.skin.capes
+        self.page() == Page::Wardrobe && self.skin.capes
     }
 
     pub fn wardrobe_rotation(&self) -> f32 {
@@ -3714,7 +3715,7 @@ impl OptionsUi {
     }
 
     fn done(&mut self, s: &mut Settings) -> Vec<Event> {
-        if self.page() == Page::Skin && self.wardrobe_enabled {
+        if self.page() == Page::Wardrobe && self.wardrobe_enabled {
             if self.wardrobe_saving() {
                 return Vec::new();
             }
@@ -3735,7 +3736,7 @@ impl OptionsUi {
         settings: &mut Settings,
         result: Result<(), String>,
     ) -> Vec<Event> {
-        if self.wardrobe_sync_started.take().is_none() || self.page() != Page::Skin {
+        if self.wardrobe_sync_started.take().is_none() || self.page() != Page::Wardrobe {
             return Vec::new();
         }
         match result {
@@ -4131,7 +4132,7 @@ impl OptionsUi {
         if page == Page::SplitProfiles {
             self.split_profiles.reset();
         }
-        if page == Page::Skin {
+        if page == Page::Wardrobe {
             self.skin.name.focused = false;
             self.refresh_skin_page();
         }
@@ -4157,7 +4158,8 @@ impl OptionsUi {
             Page::VideoDisplay => "Display",
             Page::VideoAdvanced => "Advanced",
             Page::Sound => "options.sounds.title",
-            Page::Skin => "options.accountSettings.title",
+            Page::Skin => "options.skinCustomisation.title",
+            Page::Wardrobe => "Wardrobe",
             Page::Online => "options.online.title",
             Page::Controls => "controls.title",
             Page::ControlsTouch => "Touch Controls",
@@ -4643,35 +4645,24 @@ impl OptionsUi {
                 rows
             }
             Page::Skin => {
-                if self.wardrobe_saving() {
-                    return Vec::new();
-                }
-                // SkinCustomizationScreen: the seven layers, then Main Hand; in the game's own
-                // options, the player's name and skin before them.
                 let mut opts: Vec<Opt> = (0..MODEL_PART_KEYS.len()).map(Opt::ModelPart).collect();
                 opts.push(Opt::MainHand);
-                let layers = pairs(&opts);
-                let account_label = format!(
-                    "Account: {}",
-                    self.profile_name.as_deref().unwrap_or("Player")
-                );
-                let accounts_row = (!self.in_world && self.accounts_available).then(|| {
-                    Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            310.0,
-                            Text::literal(account_label),
-                            Act::OpenAccounts,
-                        ),
-                        None,
-                    )
-                });
-                if !self.skin_page {
-                    let mut rows = Vec::new();
-                    rows.extend(accounts_row);
-                    rows.extend(layers);
-                    return rows;
+                let mut rows = pairs(&opts);
+                rows.push(Row::Buttons(
+                    button(
+                        0.0,
+                        0.0,
+                        310.0,
+                        Text::literal("Wardrobe"),
+                        Act::Push(Page::Wardrobe),
+                    ),
+                    None,
+                ));
+                rows
+            }
+            Page::Wardrobe => {
+                if self.wardrobe_saving() {
+                    return Vec::new();
                 }
                 let page = &self.skin;
                 let mut rows = if self.profile_name.is_some() {
@@ -4679,12 +4670,9 @@ impl OptionsUi {
                 } else {
                     vec![Row::Field]
                 };
-                rows.extend(accounts_row);
                 if self.profile_name.is_none() || page.warning.is_some() {
                     rows.push(match (&page.warning, &page.account) {
                         (Some(warning), _) => Row::Warning(warning.clone()),
-                        // Online-mode servers take only the account's name, and the game can't tell
-                        // them from the others before it joins.
                         (None, Some(account)) => {
                             Row::Note(format!("Worlds use this name; servers use {account}"))
                         }
@@ -4695,6 +4683,16 @@ impl OptionsUi {
                 }
                 if self.wardrobe_enabled && page.capes {
                     rows.extend(self.cape_rows());
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            310.0,
+                            Text::literal("Open Skin Folder"),
+                            Act::OpenSkinFolder,
+                        ),
+                        None,
+                    ));
                     return rows;
                 }
                 let model = if page.choice.slim { "Slim" } else { "Classic" };
@@ -4705,7 +4703,6 @@ impl OptionsUi {
                     Text::literal(format!("Model: {model}")),
                     Act::SkinModel,
                 );
-                // The default skin's model goes with it (Steve's or Alex's, by the UUID).
                 let model = if page.choice.file.is_some() {
                     model
                 } else {
@@ -4738,7 +4735,6 @@ impl OptionsUi {
                         Act::ElyBySkins,
                     )
                 };
-                // A phone's own file picker: the file chosen comes through the import inbox.
                 if self.wardrobe_enabled {
                     rows.push(Row::Buttons(
                         button(
@@ -4748,8 +4744,15 @@ impl OptionsUi {
                             tr("starexx.wardrobe.import_skin"),
                             Act::PickSkin,
                         ),
-                        Some(elyby(150.0)),
+                        Some(button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            tr("starexx.wardrobe.import_cape"),
+                            Act::ImportCape,
+                        )),
                     ));
+                    rows.push(Row::Buttons(elyby(310.0), None));
                 } else {
                     rows.push(Row::Buttons(elyby(310.0), None));
                 }
@@ -4771,7 +4774,6 @@ impl OptionsUi {
                 if page.choice.file.is_some() {
                     rows.push(Row::Paragraph(lang::get("starexx.wardrobe.local_skin")));
                 }
-                // Offline play's skins: by the player's name, where nothing else gives one.
                 if page.elyby {
                     rows.push(Row::Note(
                         "Ely.by Skins: a player without a skin shows the one".into(),
@@ -4780,7 +4782,16 @@ impl OptionsUi {
                         "their name has on ely.by (yours too, on Default)".into(),
                     ));
                 }
-                rows.extend(layers);
+                rows.push(Row::Buttons(
+                    button(
+                        0.0,
+                        0.0,
+                        310.0,
+                        Text::literal("Open Skin Folder"),
+                        Act::OpenSkinFolder,
+                    ),
+                    None,
+                ));
                 rows
             }
             Page::Video => self.filter_option_rows(self.video_rows_group(s, 0)),
@@ -4853,12 +4864,16 @@ impl OptionsUi {
                 let mut rows = Vec::new();
                 if !self.in_world && self.accounts_available {
                     rows.push(Row::Header("starexx.account.title"));
+                    let account_label = format!(
+                        "Accounts ({})",
+                        self.profile_name.as_deref().unwrap_or("Player")
+                    );
                     rows.push(Row::Buttons(
                         button(
                             0.0,
                             0.0,
                             308.0,
-                            tr("starexx.account.title"),
+                            Text::literal(account_label),
                             Act::OpenAccounts,
                         ),
                         None,
@@ -6439,7 +6454,7 @@ impl OptionsUi {
             }
             return Vec::new();
         }
-        if self.page() == Page::Skin && self.wardrobe_enabled && !right {
+        if self.page() == Page::Wardrobe && self.wardrobe_enabled && !right {
             if drag {
                 if let Some(last_x) = self.skin.drag_x {
                     self.skin.angle = (self.skin.angle - (x - last_x) * 2.5).rem_euclid(360.0);
@@ -6649,7 +6664,7 @@ impl OptionsUi {
         }
         if !drag
             && !right
-            && self.page() == Page::Skin
+            && self.page() == Page::Wardrobe
             && self.skin_page
             && self.profile_name.is_none()
         {
@@ -7568,7 +7583,7 @@ impl OptionsUi {
         }
     }
     pub fn back(&mut self, s: &mut Settings) -> Vec<Event> {
-        if self.page() == Page::Skin && self.wardrobe_saving() {
+        if self.page() == Page::Wardrobe && self.wardrobe_saving() {
             return Vec::new();
         }
         self.finish_wardrobe_drag();
@@ -7583,7 +7598,7 @@ impl OptionsUi {
             return events;
         }
         let page = self.stack.pop().unwrap_or(Page::Main);
-        if page == Page::Skin {
+        if page == Page::Wardrobe {
             self.discard_wardrobe_changes();
         }
         self.scroll = 0.0;
@@ -7641,7 +7656,7 @@ impl OptionsUi {
                 }
             }
             // Done or Escape with the name box focused keeps what it holds, as leaving it does.
-            Page::Skin if self.profile_name.is_none() && self.skin.name.focused => {
+            Page::Wardrobe if self.profile_name.is_none() && self.skin.name.focused => {
                 self.commit_name()
             }
             // Done keeps a canvas that changed: the file, the atlas's slot, and the button's look.
@@ -7761,7 +7776,7 @@ impl OptionsUi {
             self.settings_search.insert_text(text);
             self.scroll = 0.0;
             self.relayout();
-        } else if self.page() == Page::Skin && self.profile_name.is_none() && self.skin.name.focused
+        } else if self.page() == Page::Wardrobe && self.profile_name.is_none() && self.skin.name.focused
         {
             self.skin.name.insert_text(text);
         } else if matches!(self.page(), Page::CustomButton(_)) && self.custom_send.focused {
@@ -7815,7 +7830,7 @@ impl OptionsUi {
             self.relayout();
             return true;
         }
-        if self.page() == Page::Skin && self.profile_name.is_none() && self.skin.name.focused {
+        if self.page() == Page::Wardrobe && self.profile_name.is_none() && self.skin.name.focused {
             self.skin.name.shortcut(shortcut, clipboard);
             return true;
         }
@@ -8072,7 +8087,7 @@ impl OptionsUi {
             }
             self.scroll = 0.0;
             self.relayout();
-        } else if self.page() == Page::Skin && self.profile_name.is_none() && self.skin.name.focused
+        } else if self.page() == Page::Wardrobe && self.profile_name.is_none() && self.skin.name.focused
         {
             // Enter (the on-screen keyboard's Done) keeps the name.
             if matches!(key, K::Enter | K::NumpadEnter) {

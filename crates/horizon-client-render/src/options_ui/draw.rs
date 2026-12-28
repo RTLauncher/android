@@ -662,7 +662,7 @@ impl OptionsUi {
             }
             self.settings_search = search;
         }
-        if self.page() == Page::Skin && self.skin_page && self.profile_name.is_none() {
+        if self.page() == Page::Wardrobe && self.skin_page && self.profile_name.is_none() {
             let mut name = self.skin.name.clone();
             if name.y >= top && name.y + name.height <= bottom {
                 // Red while what is typed is no name, which leaving the box refuses.

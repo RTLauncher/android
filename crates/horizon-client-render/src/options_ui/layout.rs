@@ -23,7 +23,7 @@ impl OptionsLayout {
 impl OptionsUi {
     /// The preview and the options list share the available width.
     pub(super) fn wardrobe_columns(&self, width: f32) -> Option<(f32, f32, f32)> {
-        if self.page() != Page::Skin || !self.wardrobe_enabled {
+        if self.page() != Page::Wardrobe || !self.wardrobe_enabled {
             return None;
         }
         let total = (width - 26.0).min(480.0);
@@ -157,7 +157,7 @@ impl OptionsUi {
 
                 let base: [(&str, Option<Page>); 8] = [
                     // Everywhere for the layers and Main Hand; `skin_page` adds the name and skin.
-                    ("options.accountSettings", Some(Page::Skin)),
+                    ("options.skinCustomisation", Some(Page::Skin)),
                     ("options.sounds", Some(Page::Sound)),
                     // Video Settings... opens Minecraft's standard Video page with all graphics,
                     // Extras, PvP & HUD, AI and Shaders options.

@@ -16,6 +16,14 @@ on:
         description: Sign with the release key and publish a GitHub Release (all 4 ABIs)
         type: boolean
         default: false
+      publish_preview:
+        description: Publish a GitHub pre-release (arm64-v8a preview APK, NEVER marked latest)
+        type: boolean
+        default: false
+      arm64_only:
+        description: Build only arm64-v8a
+        type: boolean
+        default: false
       keep_symbols:
         description: Ship the library unstripped, for a profiler (simpleperf) to name its functions
         type: boolean
@@ -45,11 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { abi: arm64-v8a, target: aarch64-linux-android }
-          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
-          - { abi: x86_64, target: x86_64-linux-android }
-          - { abi: x86, target: i686-linux-android }
+        include: ${{ (inputs.arm64_only || inputs.publish_preview) && fromJSON('[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]') || fromJSON('[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86_64","target":"x86_64-linux-android"},{"abi":"x86","target":"i686-linux-android"}]') }}
     # The release key's environment, for upstream RTLauncher/android only.
     environment: ${{ (github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key || inputs.publish_release)) && 'release' || '' }}
     runs-on: ubuntu-latest
@@ -176,7 +180,7 @@ jobs:
   release:
     # Publish once, only after every architecture has built and signed successfully.
     needs: apk
-    if: github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release)
+    if: github.repository == 'RTLauncher/android' && (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release || inputs.publish_preview)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -189,6 +193,7 @@ jobs:
           path: target/android
           merge-multiple: true
       - name: Check all release APKs
+        if: ${{ !inputs.publish_preview }}
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           python3 packaging/android/release_assets.py --version "v$APK_VERSION"
@@ -196,21 +201,30 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          IS_PREVIEW: ${{ inputs.publish_preview && 'true' || 'false' }}
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+          if [ "$IS_PREVIEW" = "true" ]; then
+            TAG="v${APK_VERSION}-preview"
+            TITLE="RTLauncher Preview $TAG"
+            FLAG="--prerelease"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
+            TITLE="RTLauncher $TAG"
+            FLAG="--latest"
           else
             TAG="v${APK_VERSION}"
+            TITLE="RTLauncher $TAG"
+            FLAG="--latest"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" target/android/rtlauncher-*.apk --clobber
-            gh release edit "$TAG" --title "RTLauncher $TAG" --latest
+            gh release edit "$TAG" --title "$TITLE" --notes-file packaging/android/release-notes.md $FLAG
           else
             gh release create "$TAG" target/android/rtlauncher-*.apk \
               --target "$GITHUB_SHA" \
-              --title "RTLauncher $TAG" --notes-file packaging/android/release-notes.md \
-              --latest
+              --title "$TITLE" --notes-file packaging/android/release-notes.md \
+              $FLAG
           fi
       # Upstream's native mod workflow dispatch on tagged RTLauncher/android releases.
       - name: Build its native mods

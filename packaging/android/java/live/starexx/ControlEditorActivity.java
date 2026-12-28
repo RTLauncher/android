@@ -115,6 +115,7 @@ public final class ControlEditorActivity extends Activity {
     private EditText activePyEdit;
     private boolean updatingCoords;
     private String activeName = "default";
+    private String lastSavedSnapshot = "";
     private boolean drawerOpen;
     private boolean contextDrawerOpen;
     private boolean pickingForStick;
@@ -229,6 +230,7 @@ public final class ControlEditorActivity extends Activity {
             activeName = "default";
         }
         loadControlMap(controlsFile(activeName), true);
+        lastSavedSnapshot = serializeSnapshot();
 
         root = new FrameLayout(this);
         root.setBackgroundColor(BG_BACKDROP);
@@ -510,9 +512,7 @@ public final class ControlEditorActivity extends Activity {
         }
     }
 
-    private boolean saveControlMap(String name) {
-        String clean = sanitizeFileName(name);
-        if (clean.isEmpty()) clean = "default";
+    private String serializeSnapshot() {
         try {
             JSONObject out = new JSONObject();
             JSONArray ba = new JSONArray();
@@ -567,11 +567,61 @@ public final class ControlEditorActivity extends Activity {
             }
             out.put("b", ba);
             out.put("j", ja);
+            return out.toString();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    private boolean hasUnsavedChanges() {
+        return !serializeSnapshot().equals(lastSavedSnapshot);
+    }
+
+    private void attemptExit() {
+        if (!hasUnsavedChanges()) {
+            finish();
+            return;
+        }
+        AlertDialog dialog = Md2Dialog.dark(this)
+                .setTitle("Unsaved changes")
+                .setMessage("You have unsaved changes. Save before exiting?")
+                .setPositiveButton("SAVE", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        if (saveControlMap(activeName)) finish();
+                    }
+                })
+                .setNeutralButton("DISCARD", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        finish();
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        Md2Dialog.showDark(this, dialog);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (drawerPanel != null && drawerPanel.getVisibility() == View.VISIBLE) {
+            closeSidebars();
+            return;
+        }
+        attemptExit();
+    }
+
+    private boolean saveControlMap(String name) {
+        String clean = sanitizeFileName(name);
+        if (clean.isEmpty()) clean = "default";
+        try {
+            String json = serializeSnapshot();
             File target = controlsFile(clean);
             FileOutputStream fos = new FileOutputStream(target);
-            fos.write(out.toString().getBytes(StandardCharsets.UTF_8));
+            fos.write(json.getBytes(StandardCharsets.UTF_8));
             fos.close();
             activeName = clean;
+            lastSavedSnapshot = json;
             writeActiveFile(clean + ".json");
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                     .edit()
@@ -940,7 +990,7 @@ public final class ControlEditorActivity extends Activity {
         addDrawerRow(list, "Exit", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                attemptExit();
             }
         });
         scroll.addView(list);

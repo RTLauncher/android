@@ -299,7 +299,14 @@ impl Screen {
                         valid,
                         71,
                     ),
-                    b(50.0, h - 28.0, 200.0, tr("back"), true, 70),
+                    b(
+                        if self.page == Page::Ely { 0.0 } else { 50.0 },
+                        h - 28.0,
+                        if self.page == Page::Ely { 300.0 } else { 200.0 },
+                        tr("back"),
+                        true,
+                        70,
+                    ),
                 ];
                 if self.page == Page::Ely {
                     out.push(b(
