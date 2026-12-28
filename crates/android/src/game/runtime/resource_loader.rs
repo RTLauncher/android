@@ -277,9 +277,7 @@ pub(super) fn run_loading(
     };
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;
     let mut boot = horizon_client::hud::HudAtlas::boot();
-    if !boot.load_mojang_logo(&vanilla_root) {
-        boot.load_mojang_logo_bytes(horizon_client::ui_theme::MOJANG_LOGO_PNG);
-    }
+    boot.load_mojang_logo(&vanilla_root);
     let resources_ready = vanilla_root.join("horizon-resources.json").is_file();
     let sound_registry = (!waiting_for_choice && resources_ready && options.dedicated.is_none())
         .then(|| {

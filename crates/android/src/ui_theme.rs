@@ -157,9 +157,6 @@ pub enum Face {
 }
 #[cfg(not(test))]
 const TEST_FONTS: Option<horizon_client_render::menu_style::Fonts> = None;
-pub const MOJANG_LOGO_PNG: &[u8] =
-    include_bytes!("../assets/horizon/textures/gui/mojangstudios.png");
-
 #[cfg(test)]
 const TEST_FONTS: Option<horizon_client_render::menu_style::Fonts> =
     Some(horizon_client_render::menu_style::Fonts {
