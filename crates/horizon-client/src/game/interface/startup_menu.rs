@@ -761,7 +761,19 @@ impl Loading {
                         title.offer_data_packs(&resources, ids);
                     }
                 }
-                Event::OpenDataPackFolder(dir) => {
+                Event::TouchLayout => {
+                self.settings.save(&Game::options_path());
+                #[cfg(target_os = "android")]
+                crate::android::open_control_editor();
+            }
+            Event::TouchResetVisibility => {
+                #[cfg(target_os = "android")]
+                {
+                    self.settings.touch.apply_visibility_preset_all();
+                    let _ = self.settings.touch.save();
+                }
+            }
+            Event::OpenDataPackFolder(dir) => {
                     let _ = std::fs::create_dir_all(&dir);
                     packs::open_folder(&dir);
                 }
