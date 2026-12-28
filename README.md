@@ -14,7 +14,9 @@
 
 RTLauncher compiles directly to native machine code and renders with Vulkan instead of running the game on a Java virtual machine. First-time setup downloads a temporary Java 25 runtime once to prepare official game files on your phone; after that, playing doesn't use a JVM.
 
-This is an unofficial, free, open-source project. It contains no Minecraft code, assets, or data.
+<p align="center">
+  This is an unofficial, free, open-source project. It contains no Minecraft code, assets, or data. Your own legally obtained copy of Minecraft: Java Edition 26.3 is required to download game files from Mojang and join online-mode servers.
+</p>
 
 ## What You Can Do
 
@@ -25,23 +27,6 @@ This is an unofficial, free, open-source project. It contains no Minecraft code,
 - **Controllers:** USB and Bluetooth gamepads work out of the box with customizable bindings and radial menu settings.
 - **Skins & Capes:** Import classic or slim skins and capes from device storage into `minecraft/wardrobe/`, or sync owned capes from your account.
 - **Diagnostics & Drivers:** View logs, export local diagnostic ZIP reports, reset custom GPU drivers (`arm64-v8a`), and switch between Vulkan and OpenGL ES on non-arm64 builds.
-
-## Requirements
-
-- **Android:** 8.0 (API 26) or newer
-- **Architectures:** `arm64-v8a` (primary), `armeabi-v7a`, `x86_64`, `x86`
-- **Graphics:** Vulkan required on `arm64-v8a`; optional on other ABIs
-- **Storage:** About 1.5–2 GB free
-- **Account:** Your own legally obtained copy of Minecraft: Java Edition 26.3 to download game files from Mojang and join online-mode servers
-
-## Storage Layout
-
-When storage permission is granted, files are stored in:
-
-- `minecraft/` — `assets`, `worlds`, `shaderpacks`, `resourcepacks`, `datapack`, `wardrobe`, `mods`, `screenshots`
-- `config/controls/` — saved control presets (`default.json`, `active.txt`, `images/`)
-- `diagnostic/` — `reports`, `logs`, `benchmark`
-- `cache/` — `terrains`
 
 <br>
 
