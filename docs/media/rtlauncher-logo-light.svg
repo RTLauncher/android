@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 22 60 64" width="120" height="128" role="img" aria-label="RTLauncher">
+  <path fill="#333333" d="M54,26 L78.25,40 L54,54 L29.75,40 Z"/>
+  <path fill="#1E1E1E" d="M29.75,40 L54,54 L54,82 L29.75,68 Z"/>
+  <path fill="#111111" d="M54,54 L78.25,40 L78.25,68 L54,82 Z"/>
+</svg>

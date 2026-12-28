@@ -1,6 +1,16 @@
-# RTLauncher
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/rtlauncher-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/rtlauncher-logo-light.svg" />
+    <img src="docs/media/rtlauncher-logo-light.svg" alt="RTLauncher" width="112" />
+  </picture>
+</p>
 
-Minecraft: Java Edition 26.3 running natively in Rust on Android.
+<h1 align="center">RTLauncher</h1>
+
+<p align="center">
+  Minecraft: Java Edition 26.3 running natively in Rust on Android.
+</p>
 
 RTLauncher compiles directly to native machine code and renders with Vulkan instead of running the game on a Java virtual machine. First-time setup downloads a temporary Java 25 runtime once to prepare official game files on your phone; after that, playing doesn't use a JVM.
 
@@ -24,16 +34,6 @@ This is an unofficial, free, open-source project. It contains no Minecraft code,
 - **Storage:** About 1.5–2 GB free
 - **Account:** Your own legally obtained copy of Minecraft: Java Edition 26.3 to download game files from Mojang and join online-mode servers
 
-## Installing
-
-1. Download the `rtlauncher-v<version>_<abi>.apk` for your phone (usually `arm64-v8a`) from the [Releases](https://github.com/RTLauncher/android/releases) page.
-2. Open the APK and allow installation from your browser or file manager.
-3. Grant storage access and sign in with Microsoft, Ely.by, or an offline profile.
-4. Wait once while game files are downloaded and prepared on your device.
-
-**Package ID:** `live.starexx`  
-**Version format:** `v0.1{major}{minor}{fix}` (e.g., `v0.1000`, `v0.1010`).
-
 ## Storage Layout
 
 When storage permission is granted, files are stored in:
@@ -43,26 +43,16 @@ When storage permission is granted, files are stored in:
 - `diagnostic/` — `reports`, `logs`, `benchmark`
 - `cache/` — `terrains`
 
-## Building from Source
+<br>
 
-You need Rust (pinned via `tools/ci/rustup_install.sh`), `cargo-ndk` (`3.5.4` in CI), Android SDK (`build-tools;35.0.0`, `platforms;android-36`), NDK `28.2.13676358`, JDK 25, and Python 3.10 or newer.
+<p align="center">
+  <a href="https://github.com/RTLauncher/android/releases"><b>Releases</b></a> ·
+  <a href="docs/README.md"><b>Developer docs</b></a> ·
+  <a href="AGENTS/index.md"><b>Agents</b></a> ·
+  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
+  <a href="GOVERNANCE.md"><b>Governance</b></a>
+</p>
 
-```sh
-git clone https://github.com/RTLauncher/android.git
-cd android
-python3 packaging/android/build_apk.py
-```
+<sub>RTLauncher is maintained by Ankit Mehta ([realstarexx](https://github.com/realstarexx)). Combined license terms are in [LICENSE](LICENSE); upstream Horizon code stays under the [MIT licence](LICENSES/MIT-Horizon.txt). Dependencies keep their own licences — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Built for Android on top of [Starling](https://github.com/starling-client/starling) and [Horizon](https://github.com/horizon-rust/horizon).</sub>
 
-The built APK is written to `target/android/rtlauncher-v<VERSION_NAME>_<ABI>.apk`.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for code guidelines and device testing notes. Contributor and AI-agent documentation lives in [`AGENTS/`](AGENTS/index.md).
-
-## License
-
-Maintained by Ankit Mehta ([`realstarexx`](https://github.com/realstarexx)).
-
-Based on [Starling](https://github.com/starling-client/starling). Full combined license terms and upstream notices are in [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
