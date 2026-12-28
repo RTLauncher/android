@@ -23,7 +23,7 @@ pub const FILES: [&str; 6] = [
     "options.txt",
     "horizon-graphics.txt",
     "horizon-extras.txt",
-    "horizon-controller.txt",
+    "controller.txt",
     "horizon-mods.txt",
     "servers.dat",
 ];

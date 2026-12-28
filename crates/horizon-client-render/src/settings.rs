@@ -253,7 +253,7 @@ pub struct Settings {
     /// Fullbright is held off: this window plays on another's server (set by the game, not
     /// saved). The graphics screen hides its row; `extras.fullbright` keeps the choice.
     pub fullbright_held: bool,
-    /// Controller settings (`horizon-controller.txt`, Horizon's own).
+    /// Controller settings (`controller.txt`, Horizon's own).
     pub controller: crate::gamepad::PadSettings,
     /// Horizon's optional extras (`horizon-extras.txt`), all off by default.
     pub extras: crate::extras::Extras,
@@ -554,7 +554,9 @@ impl Settings {
             horizon.shader_pack = key;
         }
         let ctrl_dir = crate::logging::controller_controls_dir(&home);
-        let controller = if ctrl_dir.join(crate::gamepad::FILE).is_file() {
+        let controller = if ctrl_dir.join(crate::gamepad::FILE).is_file()
+            || ctrl_dir.join(crate::gamepad::LEGACY_FILE).is_file()
+        {
             crate::gamepad::PadSettings::load(&ctrl_dir)
         } else {
             crate::gamepad::PadSettings::load(&home)
@@ -915,6 +917,7 @@ impl Settings {
                 "graphics": Self::kv_to_json(&self.horizon.serialize()),
                 "extras": Self::kv_to_json(&extras.serialize()),
                 "mods": Self::kv_to_json(&self.mods.serialize()),
+                "touch": serde_json::to_value(&self.touch).unwrap_or(serde_json::Value::Null),
                 "preferences": existing_prefs,
             });
             if let Ok(json) = serde_json::to_string_pretty(&bundle) {
@@ -925,9 +928,6 @@ impl Settings {
             let ctrl_dir = crate::logging::controller_controls_dir(&home);
             self.controller.save(&ctrl_dir);
             let _ = self.keypad.save(&ctrl_dir.join("keypad.json"));
-            let _ = self
-                .touch
-                .save_to(&crate::android_controls::Settings::touch_config_file(&home));
             return;
         }
         if let Err(e) = fs::write(path, self.serialize()) {
@@ -1125,7 +1125,7 @@ pub enum Opt {
     HighContrastBlockOutlines,
     ForceUnicode,
     JapaneseGlyphs,
-    /// Horizon's controller settings (`horizon-controller.txt`).
+    /// Horizon's controller settings (`controller.txt`).
     PadEnabled,
     PadVibration,
     PadPlayInBackground,

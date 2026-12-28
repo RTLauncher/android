@@ -1,5 +1,5 @@
 //! The radial menu (Horizon's own; vanilla 26.3 has no gamepad input; docs/controllers.md): a
-//! player's named pages of eight fixed slots, saved in `horizon-controller.txt`, and what the
+//! player's named pages of eight fixed slots, saved in `controller.txt`, and what the
 //! opener, the selecting stick (the right one unless the player picks another) and the bumpers do
 //! while it is open. Nothing here draws or acts: the
 //! game feeds it the pad, and resolves the slot `RadialMenu::commit` gives back through its pages.

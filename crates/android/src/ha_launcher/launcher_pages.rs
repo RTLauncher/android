@@ -2527,11 +2527,7 @@ impl Launcher {
                     if !tc.settings.is_default_preset() {
                         let _ = tc.settings.save_replace_preset(&game_home);
                     } else {
-                        let _ = tc.settings.save_to(
-                            &crate::ha_launcher::client::touch::Settings::touch_config_file(
-                                &game_home,
-                            ),
-                        );
+                        let _ = tc.settings.save_home(&game_home);
                     }
                     self.catalog.status = format!(
                         "Saved {} preset '{}'.",
@@ -3607,9 +3603,7 @@ impl Launcher {
         if !t.is_default_preset() {
             let _ = t.save_replace_preset(&game_home);
         } else {
-            let _ = t.save_to(
-                &crate::ha_launcher::client::touch::Settings::touch_config_file(&game_home),
-            );
+            let _ = t.save_home(&game_home);
         }
     }
 
@@ -3717,9 +3711,7 @@ impl Launcher {
                     crate::ha_launcher::platform::show(&text);
                 }
                 if ended || closed {
-                    let _ = tc.settings.save_to(
-                        &crate::ha_launcher::client::touch::Settings::touch_config_file(&game_home),
-                    );
+                    let _ = tc.settings.save_home(&game_home);
                 }
                 if closed || tc.editor.is_none() {
                     self.catalog.status = format!(

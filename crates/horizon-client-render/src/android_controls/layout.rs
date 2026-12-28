@@ -119,10 +119,7 @@ impl ControlStyle {
         }
     }
     pub fn storage_subdir(self) -> &'static str {
-        match self {
-            Self::Mcpe => "config/controls/pocket",
-            Self::Classic => "config/controls/classic",
-        }
+        "config/controls"
     }
 }
 
@@ -771,12 +768,12 @@ impl Settings {
         }
     }
 
-    /// Storage directory for a control system (`config/controls/pocket` or `config/controls/classic`).
-    pub fn system_dir(game_home: &std::path::Path, style: ControlStyle) -> std::path::PathBuf {
-        crate::logging::home_of(game_home).join(style.storage_subdir())
+    /// Storage directory for control presets (`config/controls`).
+    pub fn system_dir(game_home: &std::path::Path, _style: ControlStyle) -> std::path::PathBuf {
+        crate::logging::controls_dir(game_home)
     }
 
-    /// Active touch control settings file inside `config/controls/touch.json`.
+    /// Legacy touch control settings file path (read-only fallback; new saves go to `config/settings.json`).
     pub fn touch_config_file(game_home: &std::path::Path) -> std::path::PathBuf {
         crate::logging::controls_dir(game_home).join("touch.json")
     }
@@ -796,12 +793,47 @@ impl Settings {
     }
 
     pub fn load_home(game_home: &std::path::Path) -> Self {
+        let settings_path = crate::logging::settings_file(game_home);
+        if let Some(mut s) = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|doc| doc.get("touch").cloned())
+            .and_then(|val| serde_json::from_value::<Self>(val).ok())
+        {
+            s.sanitize();
+            if s.control_style == ControlStyle::Classic && s.custom_buttons.is_empty() {
+                s.custom_buttons = Self::default_classic_buttons();
+                for c in Control::ALL {
+                    s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
+                }
+            }
+            return s;
+        }
         let primary = Self::touch_config_file(game_home);
         if primary.is_file() {
             Self::load_from(&primary)
         } else {
             Self::load_from(&crate::logging::home_of(game_home).join("horizon-touch.json"))
         }
+    }
+    /// Saves active touch settings into `config/settings.json` under `"touch"`,
+    /// preserving any existing keys without creating a separate `touch.json`.
+    pub fn save_home(&self, game_home: &std::path::Path) -> std::io::Result<()> {
+        let path = crate::logging::settings_file(game_home);
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut doc = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        doc["touch"] = serde_json::to_value(self)?;
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, serde_json::to_vec_pretty(&doc)?)?;
+        std::fs::rename(temp, path)
     }
     pub fn load() -> Self {
         let home = std::env::current_dir().unwrap_or_default();
@@ -1037,12 +1069,7 @@ impl Settings {
     }
     pub fn save(&self) -> std::io::Result<()> {
         let home = std::env::current_dir().unwrap_or_default();
-        if !self.is_default_preset() {
-            let _ = self.save_profile(&home, &self.preset_id);
-        } else {
-            Self::ensure_system_storage(&home, self.control_style);
-        }
-        self.save_to(&Self::touch_config_file(&home))
+        self.save_home(&home)
     }
     pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent()
@@ -1077,64 +1104,8 @@ impl Settings {
     /// Ensures the independent storage directory for `style` (`config/controls/pocket` or
     /// `config/controls/classic`) exists, guarantees its protected `default.json` is intact,
     /// and migrates any legacy user profiles from `controls/` or `controlmap/`.
-    pub fn ensure_system_storage(game_home: &std::path::Path, style: ControlStyle) {
-        let root = crate::logging::home_of(game_home);
-        let sys_dir = Self::system_dir(root, style);
-        let _ = std::fs::create_dir_all(&sys_dir);
-        let default_path = sys_dir.join("default.json");
-        let needs_default = !default_path.is_file()
-            || std::fs::read(&default_path)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-                .is_none_or(|s| s.control_style != style || s.preset_id != "default");
-        if needs_default {
-            let def = Self::default_for_style(style);
-            let _ = def.save_to(&default_path);
-        }
-        let legacy_subdir = match style {
-            ControlStyle::Mcpe => "controls/mcpe",
-            ControlStyle::Classic => "controls/goycontrol",
-        };
-        for legacy_dir in [root.join(legacy_subdir), root.join("controlmap")] {
-            if legacy_dir.is_dir() {
-                for entry in std::fs::read_dir(&legacy_dir)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                {
-                    if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                        continue;
-                    }
-                    let fname = entry.file_name().to_string_lossy().into_owned();
-                    let Some(stem) = fname.strip_suffix(".json") else {
-                        continue;
-                    };
-                    let clean = Self::sanitize_profile_name(stem);
-                    if clean == "default" {
-                        continue;
-                    }
-                    let target = sys_dir.join(format!("{clean}.json"));
-                    if target.exists() {
-                        continue;
-                    }
-                    if let Ok(bytes) = std::fs::read(entry.path())
-                        && let Ok(mut parsed) = serde_json::from_slice::<Self>(&bytes)
-                        && parsed.control_style == style
-                    {
-                        parsed.preset_id = clean.clone();
-                        parsed.active_profile = clean.clone();
-                        if parsed.preset_name.trim().is_empty() || parsed.preset_name == "Default" {
-                            parsed.preset_name = stem.to_owned();
-                        }
-                        if parsed.preset_description.trim().is_empty() {
-                            parsed.preset_description = format!("Saved {} preset", style.label());
-                        }
-                        parsed.sanitize();
-                        let _ = parsed.save_to(&target);
-                    }
-                }
-            }
-        }
+    pub fn ensure_system_storage(game_home: &std::path::Path, _style: ControlStyle) {
+        let _ = std::fs::create_dir_all(crate::logging::controls_dir(game_home));
     }
 
     /// Lists all presets belonging to `style` (`MCPE` or `Classic` independently).
@@ -1332,7 +1303,7 @@ impl Settings {
         if self.control_style == style && self.preset_id == clean {
             self.preset_name = preset.preset_name.clone();
             self.preset_description = preset.preset_description.clone();
-            let _ = self.save_to(&Self::touch_config_file(game_home));
+            let _ = self.save_home(game_home);
         }
         Ok(PresetMeta {
             id: clean,
@@ -1370,7 +1341,7 @@ impl Settings {
             self.select_preset(game_home, style, "default");
             Ok(())
         } else {
-            self.save_to(&Self::touch_config_file(game_home))
+            self.save_home(game_home)
         }
     }
 
@@ -1435,7 +1406,7 @@ impl Settings {
         loaded.auto_jump = prev_auto_jump;
         loaded.global_opacity = prev_global_opacity;
         *self = loaded;
-        let _ = self.save_to(&Self::touch_config_file(game_home));
+        let _ = self.save_home(game_home);
     }
 
     /// Switches between MCPE and Classic controls.
@@ -1491,7 +1462,7 @@ impl Settings {
         loaded.auto_jump = prev_auto_jump;
         loaded.global_opacity = prev_global_opacity;
         *self = loaded;
-        let _ = self.save_to(&Self::touch_config_file(game_home));
+        let _ = self.save_home(game_home);
     }
 
     /// Control Editor Save Option A: Replace the currently selected user-created preset.
@@ -1514,7 +1485,7 @@ impl Settings {
         self.sanitize();
         let target = Self::system_dir(game_home, self.control_style).join(format!("{clean}.json"));
         self.save_to(&target)?;
-        self.save_to(&Self::touch_config_file(game_home))
+        self.save_home(game_home)
     }
 
     /// Control Editor Save Option B: Save the current editor layout as a new independent preset
@@ -1558,7 +1529,7 @@ impl Settings {
         self.sanitize();
         let target = Self::system_dir(game_home, style).join(format!("{new_id}.json"));
         self.save_to(&target)?;
-        self.save_to(&Self::touch_config_file(game_home))?;
+        self.save_home(game_home)?;
         Ok(PresetMeta {
             id: new_id,
             name: display_name,
@@ -1586,10 +1557,8 @@ impl Settings {
         let dir = Self::system_dir(game_home, style);
         std::fs::create_dir_all(&dir)?;
         if clean == "default" {
-            let def = Self::default_for_style(style);
             let target = dir.join("default.json");
-            let _ = def.save_to(&target);
-            let _ = self.save_to(&Self::touch_config_file(game_home));
+            let _ = self.save_home(game_home);
             return Ok(target);
         }
         let mut copy = self.clone();
@@ -1604,8 +1573,7 @@ impl Settings {
         }
         let target = dir.join(format!("{clean}.json"));
         copy.save_to(&target)?;
-        let active_file = Self::touch_config_file(game_home);
-        let _ = copy.save_to(&active_file);
+        let _ = copy.save_home(game_home);
         Ok(target)
     }
     pub const PRESETS: [(&'static str, &'static str, &'static str); 1] = [(
@@ -2000,7 +1968,7 @@ impl Settings {
         if !self.is_default_preset() {
             let _ = self.save_profile(game_home, &self.preset_id);
         }
-        let _ = self.save_to(&Self::touch_config_file(game_home));
+        let _ = self.save_home(game_home);
     }
 
     pub fn load_profile(game_home: &std::path::Path, name: &str) -> Self {
@@ -2025,7 +1993,7 @@ impl Settings {
             ControlStyle::Mcpe => loaded.active_mcpe_preset = loaded.preset_id.clone(),
             ControlStyle::Classic => loaded.active_classic_preset = loaded.preset_id.clone(),
         }
-        let _ = loaded.save_to(&Self::touch_config_file(game_home));
+        let _ = loaded.save_home(game_home);
         loaded
     }
     pub fn export_profile(

@@ -482,7 +482,7 @@ pub(super) fn spawn_loader(
 
 impl Loading {
     fn touch_layout_path() -> PathBuf {
-        horizon_client::logging::pocket_controls_dir(&std::env::current_dir().unwrap_or_default())
+        horizon_client::logging::controls_dir(&std::env::current_dir().unwrap_or_default())
             .join(super::touch::LAYOUT_FILE)
     }
 
@@ -864,7 +864,7 @@ impl Loading {
                     #[cfg(target_os = "android")]
                     crate::android::set_monochrome_logo(self.settings.file.bool("darkMojangStudiosBackground"));
                     self.save_menu_settings();
-                    // Starexx: the touch options (vibration, ...) live in horizon-touch.json,
+                    // Starexx: the touch options (vibration, ...) live in config/settings.json,
                     // which options.txt's save leaves alone; the game loads them from there.
                     #[cfg(target_os = "android")]
                     if let Err(e) = self.settings.touch.save() {

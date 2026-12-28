@@ -343,7 +343,7 @@ mod tests {
         .unwrap()
     }
 
-    /// Settings as `horizon-controller.txt` has them, with Nintendo Buttons set as `letters` says.
+    /// Settings as `controller.txt` has them, with Nintendo Buttons set as `letters` says.
     fn settings(letters: bool) -> PadSettings {
         PadSettings::parse(&format!("glyphs:auto\nnintendoLetters:{letters}\n"))
     }

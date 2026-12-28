@@ -1,4 +1,4 @@
-//! The radial menu's settings in the controller file (`horizon-controller.txt`): how its opener
+//! The radial menu's settings in the controller file (`controller.txt`): how its opener
 //! holds it open, the stick that selects, which buttons the opener may be with that stick, and the
 //! opener each stick had this session. `PadSettings::parse` and `serialize` read and write their
 //! lines (`radialMode`, `radialStick`, `bind_pad.radial`).

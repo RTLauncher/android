@@ -4,7 +4,7 @@
 //!
 //! This module is the backend-free part: positional buttons, the action
 //! bindings, deadzones and the look curve, button edges from successive pad
-//! states, and `horizon-controller.txt`, kept next to `options.txt` so that
+//! states, and `controller.txt`, kept next to `options.txt` so that
 //! file stays exactly vanilla's. The game reads the pads with gilrs, and on Android from the
 //! system's events ([`android`]).
 use std::{
@@ -16,7 +16,8 @@ use std::{
 
 pub mod android;
 
-pub const FILE: &str = "horizon-controller.txt";
+pub const FILE: &str = "controller.txt";
+pub const LEGACY_FILE: &str = "horizon-controller.txt";
 
 /// A button by its position on the pad (gilrs' and SDL's layout): `South`
 /// is Xbox A, PlayStation ✕, Nintendo B.
@@ -58,7 +59,7 @@ impl Button {
         Button::DPadLeft,
         Button::DPadRight,
     ];
-    /// The name in `horizon-controller.txt` and `horizon-ctl pad`.
+    /// The name in `controller.txt` and `horizon-ctl pad`.
     pub fn name(self) -> &'static str {
         match self {
             Button::South => "south",
@@ -578,7 +579,7 @@ pub enum GuideDetail {
 impl GuideDetail {
     pub const ALL: [GuideDetail; 3] = [GuideDetail::Full, GuideDetail::Basic, GuideDetail::Off];
 
-    /// The name in `horizon-controller.txt`.
+    /// The name in `controller.txt`.
     pub fn name(self) -> &'static str {
         match self {
             GuideDetail::Full => "full",
@@ -677,7 +678,7 @@ impl ServerStick {
     }
 }
 
-/// The controller settings (`horizon-controller.txt`).
+/// The controller settings (`controller.txt`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
     pub enabled: bool,
@@ -784,6 +785,7 @@ impl PadSettings {
     }
     pub fn load(dir: &Path) -> Self {
         fs::read_to_string(dir.join(FILE))
+            .or_else(|_| fs::read_to_string(dir.join(LEGACY_FILE)))
             .map(|t| Self::parse(&t))
             .unwrap_or_default()
     }
