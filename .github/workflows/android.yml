@@ -201,7 +201,7 @@ jobs:
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           if [ "$IS_PREVIEW" = "true" ]; then
-            TAG="v${APK_VERSION}-preview.1"
+            TAG="v${APK_VERSION}-preview.2"
             TITLE="RTLauncher Preview $TAG"
             FLAG="--prerelease"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then

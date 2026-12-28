@@ -701,23 +701,27 @@ fn game_folder(private: &Path, notes: &mut Vec<String>) -> PathBuf {
         ensure_starexx_tree(private);
         return private.to_path_buf();
     };
-    for legacy in ["starexx.minecraft", "Starling", "Horizon"] {
-        let earlier = shared.with_file_name(legacy);
-        if !shared.exists() && has_saved_settings(&earlier) {
-            match std::fs::rename(&earlier, shared) {
-                Ok(()) => {
-                    notes.push(format!(
-                        "RTLauncher: renamed {} to {}",
+    // Only the stable release folder (`.minecraft`) migrates legacy folders;
+    // Preview (`.minecraft.preview`) and Dev (`.minecraft.dev`) stay isolated.
+    if shared.file_name() == Some(std::ffi::OsStr::new(".minecraft")) {
+        for legacy in ["starexx.minecraft", "Starling", "Horizon"] {
+            let earlier = shared.with_file_name(legacy);
+            if !shared.exists() && has_saved_settings(&earlier) {
+                match std::fs::rename(&earlier, shared) {
+                    Ok(()) => {
+                        notes.push(format!(
+                            "RTLauncher: renamed {} to {}",
+                            earlier.display(),
+                            shared.display()
+                        ));
+                        break;
+                    }
+                    Err(e) => notes.push(format!(
+                        "RTLauncher: could not rename {} to {}: {e}",
                         earlier.display(),
                         shared.display()
-                    ));
-                    break;
+                    )),
                 }
-                Err(e) => notes.push(format!(
-                    "RTLauncher: could not rename {} to {}: {e}",
-                    earlier.display(),
-                    shared.display()
-                )),
             }
         }
     }
@@ -731,6 +735,7 @@ fn game_folder(private: &Path, notes: &mut Vec<String>) -> PathBuf {
         return private.to_path_buf();
     }
     let _ = std::fs::remove_file(&probe);
+    ensure_starexx_tree(shared);
     if !has_saved_settings(shared) && has_saved_settings(private) {
         match move_player_files(private, shared) {
             Ok(n) => notes.push(format!(

@@ -101,7 +101,7 @@ impl OptionsUi {
         let cx = (w / 2.0).floor();
         if matches!(
             page,
-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+            Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::KeyBinds | Page::ModBrowser
         ) {
             self.settings_search.x = cx - 100.0;
             self.settings_search.y = 17.0;
@@ -133,11 +133,11 @@ impl OptionsUi {
                     Act::Push(Page::Online),
                 ));
                 let entries = [
-                    ("options.skinCustomisation", Some(Page::Skin)),
+                    ("options.accountSettings", Some(Page::Skin)),
                     ("options.sounds", Some(Page::Sound)),
                     // Video Settings... opens Horizon's graphics screen, which holds every
                     // video option, as Sodium's replaces vanilla's.
-                    ("options.video", Some(Page::Graphics)),
+                    ("options.video", Some(Page::Video)),
                     ("options.controls", Some(Page::Controls)),
                     (
                         "options.language",
@@ -563,12 +563,12 @@ impl OptionsUi {
             // Drawn by `pack_screen` and `mods_screen`.
             Page::Packs | Page::Mods => {}
             _ => {
-                if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
+                if matches!(page, Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::ModBrowser) {
                     top = 38.0;
                 }
                 out.push(Widget {
                     x: 0.0,
-                    y: if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
+                    y: if matches!(page, Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::ModBrowser) {
                         4.0
                     } else {
                         12.0

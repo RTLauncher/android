@@ -38,6 +38,11 @@ pub fn prepare() -> Startup {
     })();
     let (launch, options) = result.unwrap_or_else(|error| {
         eprintln!("Horizon: {error}");
+        #[cfg(target_os = "android")]
+        {
+            crate::android::warn(&format!("startup prepare failed: {error}"));
+            crate::diagnostics::fatal_error(&error.to_string());
+        }
         std::process::exit(game::exit_code::USAGE);
     });
     let Some(options) = options else {

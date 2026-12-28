@@ -224,6 +224,7 @@ impl Opt {
             Opt::SoundDevice => "soundDevice",
             Opt::OperatorItemsTab => "operatorItemsTab",
             Opt::QuitShortcuts => "quitShortcuts",
+            Opt::PauseOnLostFocus => "pauseOnLostFocus",
             Opt::CtrlClickEmulatesRightClick => "ctrlClickEmulatesRightClick",
             Opt::ModelPart(i) => MODEL_PART_KEYS[i],
             Opt::AllowServerListing => "allowServerListing",
@@ -247,6 +248,46 @@ impl Opt {
 
     pub(crate) fn caption(self) -> &'static str {
         match self {
+            Opt::AndroidInputSelection => "Input device",
+            Opt::TouchMode => "Control scheme",
+            Opt::TouchCrosshairGestures => "Touch gestures",
+            Opt::TouchUiVibration => "UI vibration",
+            Opt::TouchGameVibration => "Gameplay vibration",
+            Opt::TouchAttackButtonLook => "Look while interacting",
+            Opt::TouchMouseSensitivity => "Virtual mouse sensitivity",
+            Opt::TouchAnalog => "360-degree movement",
+            Opt::TouchCircleSize => "Touch circle size",
+            Opt::TouchAttackSide => "Attack indicator side",
+            Opt::TouchHorizontalMargin => "HUD margins: left / right",
+            Opt::TouchVerticalMargin => "HUD margins: top / bottom",
+            Opt::TouchSensitivity => "Touch sensitivity",
+            Opt::TouchSensitivityHorizontal => "Horizontal sensitivity",
+            Opt::TouchSensitivityVertical => "Vertical sensitivity",
+            Opt::TouchMouseButton => "Virtual Mouse Button",
+            Opt::TouchKeyboardButton => "Keyboard Button",
+            Opt::TouchMoreButton => "Quick Keys",
+            Opt::ShowModsButton => "Mods Button",
+            Opt::TouchOffhand => "Swap hands button",
+            Opt::TouchShield => "Raise shield with",
+            Opt::TouchButtonScale => "Control button size",
+            Opt::TouchLeftHand => "Left handed",
+            Opt::TouchSprintButton => "Sprint button",
+            Opt::TouchSprintToggle => "Toggle sprint button",
+            Opt::TouchInventoryControls => "Controls in inventory",
+            Opt::TouchDynamicJoystick => "Dynamic joystick",
+            Opt::TouchDynamicAreaX => "Dynamic joystick width",
+            Opt::TouchDynamicAreaY => "Dynamic joystick height",
+            Opt::AndroidGyroscope => "Gyroscope aiming",
+            Opt::AndroidGyroSensitivity => "Gyroscope sensitivity",
+            Opt::TouchSwapJumpSneak => "Swap jump / sneak",
+            Opt::TouchAutoSprint => "Auto Sprint",
+            Opt::TouchAvoidCutout => "Avoid camera cutout",
+            Opt::TouchControlStyle => "Control style",
+            Opt::TouchJoystickArea => "Joystick area",
+            Opt::TouchPointerSize => "Virtual mouse scale",
+            Opt::TouchOpacity => "Controls opacity",
+            Opt::TouchGameAnimations => "In-game animations",
+            Opt::PauseOnLostFocus => "Pause on lost focus",
             Opt::Fov => "options.fov",
             Opt::RenderDistance => "options.renderDistance",
             Opt::SimulationDistance => "options.simulationDistance",
@@ -391,6 +432,19 @@ impl Opt {
     pub(crate) fn kind(self, s: &Settings) -> Kind {
         let unit = |v: f32, lo: f32, hi: f32| Kind::Slider(((v - lo) / (hi - lo)).clamp(0.0, 1.0));
         match self {
+            Opt::TouchCircleSize => unit(s.touch.circle_size, 16.0, 64.0),
+            Opt::TouchDynamicAreaX => unit(s.touch.dynamic_area_x, 0.0, 1.0),
+            Opt::TouchDynamicAreaY => unit(s.touch.dynamic_area_y, 0.0, 1.0),
+            Opt::TouchHorizontalMargin => unit(s.touch.horizontal_margin, 0.0, 0.12),
+            Opt::TouchVerticalMargin => unit(s.touch.vertical_margin, 0.0, 0.12),
+            Opt::AndroidGyroSensitivity => unit(s.touch.gyro_sensitivity, 0.1, 3.0),
+            Opt::TouchSensitivity => unit(s.touch.sensitivity, 0.1, 3.0),
+            Opt::TouchSensitivityHorizontal => unit(s.touch.sensitivity_horizontal, 0.1, 3.0),
+            Opt::TouchSensitivityVertical => unit(s.touch.sensitivity_vertical, 0.1, 3.0),
+            Opt::TouchMouseSensitivity => unit(s.touch.virtual_mouse_sensitivity, 0.25, 3.0),
+            Opt::TouchPointerSize => unit(s.touch.virtual_mouse_pointer_scale, 0.5, 2.0),
+            Opt::TouchOpacity => unit(s.touch.global_opacity, 0.0, 1.0),
+            Opt::TouchButtonScale => unit(s.touch.button_scale, 0.5, 2.0),
             Opt::ModSetting(i, j) => {
                 Kind::Slider(mod_setting(s, i, j).map_or(0.0, |m| m.value.fraction()))
             }
@@ -802,6 +856,61 @@ impl Opt {
     }
     fn value_text(self, s: &Settings) -> Text {
         match self {
+            Opt::TouchMode => Text::literal(
+                crate::android_controls::Mode::SCHEMES
+                    .iter()
+                    .find(|(mode, split, _)| {
+                        *mode == s.touch.mode
+                            && (!matches!(
+                                mode,
+                                crate::android_controls::Mode::Dpad
+                                    | crate::android_controls::Mode::Tap
+                            ) || *split == s.touch.split_controls)
+                    })
+                    .map_or("Joystick & aim crosshair", |(_, _, label)| *label),
+            ),
+            Opt::TouchCircleSize => Text::literal(format!("{} px", s.touch.circle_size.round())),
+            Opt::TouchAttackSide => Text::literal(if s.touch.attack_indicator_left { "Left" } else { "Right" }),
+            Opt::TouchHorizontalMargin => Text::literal(format!("{:.1}%", s.touch.horizontal_margin * 100.0)),
+            Opt::TouchVerticalMargin => Text::literal(format!("{:.1}%", s.touch.vertical_margin * 100.0)),
+            Opt::AndroidGyroscope => on_off(s.touch.gyroscope),
+            Opt::AndroidGyroSensitivity => Text::literal(format!("{:.0}%", s.touch.gyro_sensitivity * 100.0)),
+            Opt::TouchSensitivity => Text::literal(format!("{:.0}%", s.touch.sensitivity * 100.0)),
+            Opt::TouchSensitivityHorizontal => Text::literal(format!("{:.0}%", s.touch.sensitivity_horizontal * 100.0)),
+            Opt::TouchSensitivityVertical => Text::literal(format!("{:.0}%", s.touch.sensitivity_vertical * 100.0)),
+            Opt::TouchMouseButton => on_off(s.touch.virtual_mouse_enabled),
+            Opt::TouchKeyboardButton => on_off(s.touch.keyboard_button),
+            Opt::TouchMoreButton => on_off(s.touch.show_control_hub),
+            Opt::ShowModsButton => on_off(s.touch.show_mods_button),
+            Opt::TouchOffhand => on_off(s.touch.offhand_button),
+            Opt::TouchShield => Text::literal(if s.touch.shield_button { "Button" } else { "Sneak" }),
+            Opt::TouchMouseSensitivity => Text::literal(format!("{:.0}%", s.touch.virtual_mouse_sensitivity * 100.0)),
+            Opt::TouchPointerSize => Text::literal(format!("{:.0}%", s.touch.virtual_mouse_pointer_scale * 100.0)),
+            Opt::TouchOpacity => Text::literal(format!("{:.0}%", s.touch.global_opacity * 100.0)),
+            Opt::TouchButtonScale => Text::literal(format!("{:.0}%", s.touch.button_scale * 100.0)),
+            Opt::TouchAttackButtonLook => on_off(s.touch.attack_button_look),
+            Opt::TouchUiVibration => on_off(s.touch.ui_vibrate),
+            Opt::TouchGameVibration => on_off(s.touch.vibrate),
+            Opt::TouchCrosshairGestures => on_off(s.touch.crosshair_gestures),
+            Opt::TouchAnalog => on_off(s.touch.analog_movement),
+            Opt::TouchLeftHand => on_off(s.touch.left_handed),
+            Opt::TouchSprintButton => on_off(s.touch.sprint_button),
+            Opt::TouchSprintToggle => on_off(s.touch.sprint_toggle),
+            Opt::TouchInventoryControls => on_off(s.touch.inventory_controls),
+            Opt::TouchDynamicJoystick => on_off(s.touch.dynamic_joystick),
+            Opt::TouchDynamicAreaX => Text::literal(format!("{:.0}%", s.touch.dynamic_area_x * 100.0)),
+            Opt::TouchDynamicAreaY => Text::literal(format!("{:.0}%", s.touch.dynamic_area_y * 100.0)),
+            Opt::TouchSwapJumpSneak => on_off(s.touch.swap_jump_sneak),
+            Opt::TouchAutoSprint => on_off(s.touch.sprint_with_joystick),
+            Opt::TouchAvoidCutout => on_off(s.touch.avoid_cutout),
+            Opt::TouchGameAnimations => on_off(!s.touch.disable_game_animations),
+            Opt::AndroidInputSelection => Text::literal(s.touch.input_selection.label()),
+            Opt::TouchControlStyle => Text::literal(match s.touch.control_style {
+                crate::android_controls::ControlStyle::Mcpe => "MCPE",
+                crate::android_controls::ControlStyle::Classic => "Classic",
+            }),
+            Opt::TouchJoystickArea => Text::literal(s.touch.joystick_style.move_area.label()),
+            Opt::PauseOnLostFocus => on_off(s.file.bool("pauseOnLostFocus")),
             Opt::TextBackground => tr(if s.file.bool("backgroundForChatOnly") {
                 "options.accessibility.text_background.chat"
             } else {
@@ -1022,6 +1131,21 @@ impl Opt {
         let v = v.clamp(0.0, 1.0);
         let step = |lo: f32, hi: f32| (lo + v * (hi - lo)).round();
         match self {
+            Opt::TouchCircleSize => s.touch.circle_size = step(16.0, 64.0),
+            Opt::TouchDynamicAreaX => s.touch.dynamic_area_x = (v * 100.0).round() / 100.0,
+            Opt::TouchDynamicAreaY => s.touch.dynamic_area_y = (v * 100.0).round() / 100.0,
+            Opt::TouchHorizontalMargin => s.touch.horizontal_margin = (v * 120.0).round() / 1000.0,
+            Opt::TouchVerticalMargin => s.touch.vertical_margin = (v * 120.0).round() / 1000.0,
+            Opt::AndroidGyroSensitivity => s.touch.gyro_sensitivity = 0.1 + v * 2.9,
+            Opt::TouchSensitivity => s.touch.sensitivity = 0.1 + v * 2.9,
+            Opt::TouchSensitivityHorizontal => s.touch.sensitivity_horizontal = 0.1 + v * 2.9,
+            Opt::TouchSensitivityVertical => s.touch.sensitivity_vertical = 0.1 + v * 2.9,
+            Opt::TouchMouseSensitivity => s.touch.virtual_mouse_sensitivity = 0.25 + v * 2.75,
+            Opt::TouchPointerSize => {
+                s.touch.virtual_mouse_pointer_scale = (0.5 + v * 1.5).clamp(0.5, 2.0)
+            }
+            Opt::TouchOpacity => s.touch.global_opacity = (v * 100.0).round() / 100.0,
+            Opt::TouchButtonScale => s.touch.button_scale = 0.5 + v * 1.5,
             Opt::ChatDelay => values::set(s, v),
             Opt::FovEffects | Opt::DarknessPulsing => s.file.set(
                 self.file_key().unwrap(),
@@ -1131,6 +1255,65 @@ impl Opt {
             }
         };
         match self {
+            Opt::TouchMode => {
+                let i = crate::android_controls::Mode::SCHEMES
+                    .iter()
+                    .position(|(mode, split, _)| {
+                        *mode == s.touch.mode
+                            && (!matches!(
+                                mode,
+                                crate::android_controls::Mode::Dpad
+                                    | crate::android_controls::Mode::Tap
+                            ) || *split == s.touch.split_controls)
+                    })
+                    .unwrap_or(0);
+                let (mode, split, _) = crate::android_controls::Mode::SCHEMES[usize::from(next(
+                    i as u8,
+                    crate::android_controls::Mode::SCHEMES.len() as u8,
+                ))];
+                s.touch.mode = mode;
+                s.touch.split_controls = split;
+            }
+            Opt::AndroidGyroscope => s.touch.gyroscope ^= true,
+            Opt::TouchAnalog => s.touch.analog_movement ^= true,
+            Opt::TouchMouseButton => s.touch.virtual_mouse_enabled ^= true,
+            Opt::TouchKeyboardButton => s.touch.keyboard_button ^= true,
+            Opt::TouchMoreButton => s.touch.show_control_hub ^= true,
+            Opt::ShowModsButton => s.touch.show_mods_button ^= true,
+            Opt::TouchOffhand => s.touch.offhand_button ^= true,
+            Opt::TouchShield => s.touch.shield_button ^= true,
+            Opt::TouchLeftHand => s.touch.left_handed ^= true,
+            Opt::TouchSprintButton => s.touch.sprint_button ^= true,
+            Opt::TouchSprintToggle => s.touch.sprint_toggle ^= true,
+            Opt::TouchInventoryControls => s.touch.inventory_controls ^= true,
+            Opt::TouchDynamicJoystick => s.touch.dynamic_joystick ^= true,
+            Opt::TouchCrosshairGestures => s.touch.crosshair_gestures ^= true,
+            Opt::TouchUiVibration => s.touch.ui_vibrate ^= true,
+            Opt::TouchGameVibration => s.touch.vibrate ^= true,
+            Opt::TouchAttackButtonLook => s.touch.attack_button_look ^= true,
+            Opt::TouchAttackSide => s.touch.attack_indicator_left ^= true,
+            Opt::TouchSwapJumpSneak => s.touch.swap_jump_sneak ^= true,
+            Opt::TouchAutoSprint => s.touch.sprint_with_joystick ^= true,
+            Opt::TouchAvoidCutout => s.touch.avoid_cutout ^= true,
+            Opt::TouchControlStyle => {
+                s.touch.control_style = match s.touch.control_style {
+                    crate::android_controls::ControlStyle::Mcpe => {
+                        crate::android_controls::ControlStyle::Classic
+                    }
+                    crate::android_controls::ControlStyle::Classic => {
+                        crate::android_controls::ControlStyle::Mcpe
+                    }
+                };
+            }
+            Opt::TouchJoystickArea => {
+                s.touch.joystick_style.move_area = s.touch.joystick_style.move_area.next();
+            }
+            Opt::TouchGameAnimations => s.touch.disable_game_animations ^= true,
+            Opt::AndroidInputSelection => s.touch.input_selection.cycle(back),
+            Opt::PauseOnLostFocus => {
+                let key = self.file_key().unwrap();
+                s.file.set(key, crate::options_file::V::Bool(!s.file.bool(key)));
+            }
             Opt::GuiScale => {
                 let max = crate::window::calculate_scale(framebuffer, 0, s.force_unicode) as u32;
                 let value = s.gui_scale.min(max);
@@ -1570,6 +1753,8 @@ pub enum Page {
     Video,
     Sound,
     Controls,
+    ControlsTouch,
+    ControlsOther,
     KeyBinds,
     Mouse,
     Chat,
@@ -1642,6 +1827,12 @@ pub(crate) enum Act {
     PvpPreset,
     /// PvP & HUD's Edit HUD button.
     HudEditor,
+    /// Open the Android native Controls Editor (`ControlEditorActivity`).
+    TouchLayout,
+    /// Cycle JSON presets in `controls/`.
+    TouchCyclePreset,
+    /// Reset touch button visibility.
+    TouchResetVisibility,
     /// A native mod's key (mod, key) waits for a key; a button of its page.
     /// A key a native mod registered (mod, mapping) waits for a key, or is reset.
     ModKey(usize, usize),
@@ -1805,6 +1996,10 @@ pub enum Event {
     OpenPackFolder,
     /// Data Packs' Open Pack Folder: create the folder if needed and open it.
     OpenDataPackFolder(std::path::PathBuf),
+    /// Open the Android Controls Editor.
+    TouchLayout,
+    /// Reset touch control visibility.
+    TouchResetVisibility,
     OpenModFolder,
     /// A link on the Mods screen (Homepage, Issues, a license): confirm and open it.
     OpenLink(String),
@@ -2447,6 +2642,12 @@ impl ListRows {
         self.bands.push([self.top, y]);
     }
 }
+fn flush_buttons(out: &mut Vec<Row>, buf: &mut Vec<Widget>) {
+    let mut it = buf.drain(..);
+    while let Some(a) = it.next() {
+        out.push(Row::Buttons(a, it.next()));
+    }
+}
 fn pairs(opts: &[Opt]) -> Vec<Row> {
     opts.chunks(2)
         .map(|c| Row::Pair(c[0], c.get(1).copied()))
@@ -2798,9 +2999,11 @@ impl OptionsUi {
             Page::Main => "options.title",
             Page::Video => "options.videoTitle",
             Page::Sound => "options.sounds.title",
-            Page::Skin => "options.skinCustomisation.title",
+            Page::Skin => "options.accountSettings.title",
             Page::Online => "options.online.title",
             Page::Controls => "controls.title",
+            Page::ControlsTouch => "Touch Controls",
+            Page::ControlsOther => "Other Controls",
             Page::KeyBinds => "controls.keybinds.title",
             Page::Mouse => "options.mouse_settings.title",
             Page::Chat => "options.chat.title",
@@ -3279,27 +3482,51 @@ impl OptionsUi {
                 ));
                 rows.push(Row::Buttons(
                     self.extra_button(s, crate::extras::Item::ReproKeys),
-                    Some(self.extra_button(s, crate::extras::Item::NoAi)),
+                    None,
                 ));
                 rows.extend(self.agent_status.iter().cloned().map(Row::Note));
                 rows
             }
             Page::Video => {
-                // Vanilla's VideoSettingsScreen as vanilla lays it out. No menu opens it (Video
-                // Settings... opens the graphics screen, which has all of it); it stays for
-                // `horizon-ctl options video-vanilla` and the tests that pin vanilla's screen.
-                let mut rows = vec![Row::Header("options.video.display.header")];
-                rows.push(Row::Big(Opt::ExclusiveMode));
-                rows.extend(pairs(&[
-                    Opt::MaxFps,
-                    Opt::Vsync,
-                    Opt::InactivityFps,
-                    Opt::GuiScale,
-                    Opt::Fullscreen,
-                    Opt::ExclusiveFullscreen,
-                    Opt::Gamma,
-                    Opt::GraphicsBackend,
-                ]));
+                let mut rows = vec![Row::Buttons(
+                    button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal("Display..."),
+                        Act::Push(Page::Graphics),
+                    ),
+                    Some(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal("Advanced..."),
+                        Act::Push(Page::GraphicsAdvanced),
+                    )),
+                )];
+                rows.push(Row::Header("options.video.display.header"));
+                if cfg!(target_os = "android") {
+                    rows.extend(pairs(&[
+                        Opt::MaxFps,
+                        Opt::Vsync,
+                        Opt::InactivityFps,
+                        Opt::GuiScale,
+                        Opt::Gamma,
+                        Opt::GraphicsBackend,
+                    ]));
+                } else {
+                    rows.push(Row::Big(Opt::ExclusiveMode));
+                    rows.extend(pairs(&[
+                        Opt::MaxFps,
+                        Opt::Vsync,
+                        Opt::InactivityFps,
+                        Opt::GuiScale,
+                        Opt::Fullscreen,
+                        Opt::ExclusiveFullscreen,
+                        Opt::Gamma,
+                        Opt::GraphicsBackend,
+                    ]));
+                }
                 rows.push(Row::Header("options.video.quality.header"));
                 rows.push(Row::Big(Opt::Preset));
                 rows.extend(pairs(&[
@@ -3405,7 +3632,12 @@ impl OptionsUi {
                 rows
             }
             Page::Controls => {
-                let mut rows = vec![Row::Buttons(
+                let android = cfg!(target_os = "android");
+                let mut rows = Vec::new();
+                if android {
+                    rows.push(Row::Big(Opt::AndroidInputSelection));
+                }
+                rows.push(Row::Buttons(
                     button(
                         0.0,
                         0.0,
@@ -3420,29 +3652,155 @@ impl OptionsUi {
                         tr("controls.keybinds"),
                         Act::Push(Page::KeyBinds),
                     )),
-                )];
-                let controls = vanilla_control_options();
+                ));
+                let mut controls = vanilla_control_options();
+                if android {
+                    if let Some(pos) = controls.iter().position(|o| *o == Opt::AutoJump) {
+                        controls.insert(pos + 1, Opt::TouchAutoSprint);
+                    } else {
+                        controls.push(Opt::TouchAutoSprint);
+                    }
+                    controls.push(Opt::PauseOnLostFocus);
+                }
                 rows.extend(pairs(&controls));
-                // Horizon's macOS-only Shift-scroll fix (MC-266429), after
-                // vanilla's rows and off by default. A whole row: the caption
-                // is long in every language.
                 if horizon_extras() && cfg!(target_os = "macos") {
                     rows.push(Row::Big(Opt::MacosShiftHotbarScrollFix));
                 }
-                // Horizon's controller page, after vanilla's rows.
                 rows.push(Row::Buttons(
                     button(
                         0.0,
                         0.0,
-                        310.0,
+                        150.0,
                         tr("horizon.pages.open.controller"),
                         Act::Push(Page::Controller),
                     ),
-                    None,
+                    Some(if android {
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal("Touch Controls..."),
+                            Act::Push(Page::ControlsTouch),
+                        )
+                    } else {
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal("Other Controls..."),
+                            Act::Push(Page::ControlsOther),
+                        )
+                    }),
                 ));
+                if android {
+                    rows.push(Row::Buttons(
+                        option_widget(s, Opt::TouchGameAnimations, 0.0, 0.0, 150.0),
+                        Some(option_widget(s, Opt::ShowModsButton, 0.0, 0.0, 150.0)),
+                    ));
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal("Other Controls..."),
+                            Act::Push(Page::ControlsOther),
+                        ),
+                        None,
+                    ));
+                }
                 self.filter_option_rows(rows)
             }
-            Page::Mouse => pairs(MOUSE_OPTIONS),
+            Page::ControlsTouch => {
+                let mut rows = Vec::new();
+                let mut buf = Vec::new();
+                let opt_w = |opt: Opt| option_widget(s, opt, 0.0, 0.0, 150.0);
+                let home = crate::logging::game_home();
+                let active_file = std::fs::read_to_string(crate::logging::controls_dir(&home).join("active.txt"))
+                    .ok()
+                    .map(|t| t.trim().trim_end_matches(".json").to_owned())
+                    .filter(|t| !t.is_empty());
+                let preset_label = active_file.unwrap_or_else(|| {
+                    if s.touch.preset_name.trim().is_empty() {
+                        "default".to_owned()
+                    } else {
+                        s.touch.preset_name.trim().to_owned()
+                    }
+                });
+                buf.push(opt_w(Opt::TouchMoreButton));
+                buf.push(button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::option_name_value(Text::literal("Preset"), Text::literal(preset_label)),
+                    Act::TouchCyclePreset,
+                ));
+                buf.push(button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Customize Controls..."),
+                    Act::TouchLayout,
+                ));
+                for opt in [
+                    Opt::TouchSensitivity,
+                    Opt::TouchSensitivityHorizontal,
+                    Opt::TouchSensitivityVertical,
+                    Opt::AndroidGyroscope,
+                    Opt::AndroidGyroSensitivity,
+                    Opt::TouchOpacity,
+                    Opt::TouchAnalog,
+                    Opt::TouchUiVibration,
+                    Opt::TouchGameVibration,
+                ] {
+                    buf.push(opt_w(opt));
+                }
+                flush_buttons(&mut rows, &mut buf);
+                self.filter_option_rows(rows)
+            }
+            Page::ControlsOther => {
+                let mut rows = Vec::new();
+                let mut buf = Vec::new();
+                let opt_w = |opt: Opt| option_widget(s, opt, 0.0, 0.0, 150.0);
+                let mut controls = vanilla_control_options();
+                if cfg!(target_os = "android") {
+                    if let Some(at) = controls.iter().position(|o| *o == Opt::AutoJump) {
+                        controls.insert(at + 1, Opt::TouchAutoSprint);
+                    }
+                    buf.push(opt_w(Opt::PauseOnLostFocus));
+                    buf.push(opt_w(Opt::TouchGameAnimations));
+                }
+                for opt in controls {
+                    buf.push(opt_w(opt));
+                }
+                if horizon_extras() {
+                    buf.push(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        tr("horizon.pages.open.extras"),
+                        Act::Push(Page::Extras),
+                    ));
+                    buf.push(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        tr("horizon.pages.open.pvp"),
+                        Act::Push(Page::Pvp),
+                    ));
+                }
+                flush_buttons(&mut rows, &mut buf);
+                self.filter_option_rows(rows)
+            }
+            Page::Mouse => {
+                let mut rows = pairs(MOUSE_OPTIONS);
+                if cfg!(target_os = "android") {
+                    rows.push(Row::Buttons(
+                        option_widget(s, Opt::TouchPointerSize, 0.0, 0.0, 150.0),
+                        Some(option_widget(s, Opt::TouchMouseSensitivity, 0.0, 0.0, 150.0)),
+                    ));
+                }
+                rows
+            }
             Page::Chat => pairs(&[
                 Opt::ChatVisibility,
                 Opt::ChatColors,
@@ -3981,6 +4339,47 @@ impl OptionsUi {
                             events.push(Event::Changed);
                         }
                         Act::HudEditor => events.push(Event::HudEditor),
+                        Act::TouchLayout => events.push(Event::TouchLayout),
+                        Act::TouchResetVisibility => events.push(Event::TouchResetVisibility),
+                        Act::TouchCyclePreset => {
+                            let home = crate::logging::game_home();
+                            let dir = crate::logging::controls_dir(&home);
+                            let _ = std::fs::create_dir_all(&dir);
+                            let mut files: Vec<String> = std::fs::read_dir(&dir)
+                                .into_iter()
+                                .flatten()
+                                .flatten()
+                                .filter_map(|e| {
+                                    let p = e.path();
+                                    let name = p.file_name()?.to_str()?;
+                                    (p.is_file() && name.to_ascii_lowercase().ends_with(".json"))
+                                        .then(|| name.to_owned())
+                                })
+                                .collect();
+                            files.sort_by(|a, b| {
+                                let ak = (a.to_ascii_lowercase() != "default.json", a.to_ascii_lowercase());
+                                let bk = (b.to_ascii_lowercase() != "default.json", b.to_ascii_lowercase());
+                                ak.cmp(&bk)
+                            });
+                            if !files.is_empty() {
+                                let active_path = dir.join("active.txt");
+                                let current = std::fs::read_to_string(&active_path)
+                                    .ok()
+                                    .map(|t| t.trim().to_owned())
+                                    .unwrap_or_default();
+                                let next_idx = files
+                                    .iter()
+                                    .position(|f| f == &current)
+                                    .map_or(0, |i| (i + 1) % files.len());
+                                let next_file = &files[next_idx];
+                                let _ = std::fs::write(&active_path, next_file);
+                                s.touch.preset_name = next_file
+                                    .strip_suffix(".json")
+                                    .unwrap_or(next_file)
+                                    .to_owned();
+                                events.push(Event::Changed);
+                            }
+                        }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::Credits => events.push(Event::Credits),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
@@ -5100,6 +5499,47 @@ impl OptionsUi {
                             events.push(Event::Changed);
                         }
                         Act::HudEditor => events.push(Event::HudEditor),
+                        Act::TouchLayout => events.push(Event::TouchLayout),
+                        Act::TouchResetVisibility => events.push(Event::TouchResetVisibility),
+                        Act::TouchCyclePreset => {
+                            let home = crate::logging::game_home();
+                            let dir = crate::logging::controls_dir(&home);
+                            let _ = std::fs::create_dir_all(&dir);
+                            let mut files: Vec<String> = std::fs::read_dir(&dir)
+                                .into_iter()
+                                .flatten()
+                                .flatten()
+                                .filter_map(|e| {
+                                    let p = e.path();
+                                    let name = p.file_name()?.to_str()?;
+                                    (p.is_file() && name.to_ascii_lowercase().ends_with(".json"))
+                                        .then(|| name.to_owned())
+                                })
+                                .collect();
+                            files.sort_by(|a, b| {
+                                let ak = (a.to_ascii_lowercase() != "default.json", a.to_ascii_lowercase());
+                                let bk = (b.to_ascii_lowercase() != "default.json", b.to_ascii_lowercase());
+                                ak.cmp(&bk)
+                            });
+                            if !files.is_empty() {
+                                let active_path = dir.join("active.txt");
+                                let current = std::fs::read_to_string(&active_path)
+                                    .ok()
+                                    .map(|t| t.trim().to_owned())
+                                    .unwrap_or_default();
+                                let next_idx = files
+                                    .iter()
+                                    .position(|f| f == &current)
+                                    .map_or(0, |i| (i + 1) % files.len());
+                                let next_file = &files[next_idx];
+                                let _ = std::fs::write(&active_path, next_file);
+                                s.touch.preset_name = next_file
+                                    .strip_suffix(".json")
+                                    .unwrap_or(next_file)
+                                    .to_owned();
+                                events.push(Event::Changed);
+                            }
+                        }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::Credits => events.push(Event::Credits),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),

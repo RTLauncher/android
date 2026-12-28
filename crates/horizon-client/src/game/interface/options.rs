@@ -688,6 +688,19 @@ impl Game<'_> {
                     let _ = std::fs::create_dir_all(&dir);
                     super::packs::open_folder(&dir);
                 }
+                Event::TouchLayout => {
+                    self.settings.save(&Self::options_path());
+                    #[cfg(target_os = "android")]
+                    crate::android::open_control_editor();
+                }
+                Event::TouchResetVisibility => {
+                    #[cfg(target_os = "android")]
+                    {
+                        self.settings.touch.apply_visibility_preset_all();
+                        let _ = self.settings.touch.save();
+                        self.mobile_options_apply(true);
+                    }
+                }
                 Event::OpenModFolder => {
                     let dir = Self::game_dir().join(horizon_client::mod_list::DIR);
                     let _ = std::fs::create_dir_all(&dir);
