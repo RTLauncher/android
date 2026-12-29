@@ -1321,7 +1321,7 @@ impl Graphics {
                     }
                 }
                 "workers" => g.workers = number(g.workers).min(64),
-                "resolutionScale" => g.resolution_scale = number(g.resolution_scale).clamp(25, 200),
+                "resolutionScale" => g.resolution_scale = number(g.resolution_scale).clamp(20, 100),
                 "dynamicResolution" => g.dynamic_resolution = flag(g.dynamic_resolution),
                 "targetFps" => g.target_fps = number(g.target_fps).clamp(30, 240),
                 "fxaa" => g.fxaa = flag(g.fxaa),

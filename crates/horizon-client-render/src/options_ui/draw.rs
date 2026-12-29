@@ -587,17 +587,6 @@ impl OptionsUi {
                 u32::MAX,
             );
         }
-        if let Some([left, top, right, bottom]) = self.wardrobe_preview_rect(w, h) {
-            batch.fill(atlas, left, top, right - left, bottom - top, 0xFF55_5555);
-            batch.fill(
-                atlas,
-                left + 1.0,
-                top + 1.0,
-                right - left - 2.0,
-                bottom - top - 2.0,
-                0xFF16_1616,
-            );
-        }
         if self.page() == Page::Language {
             let mut search = self.language_search.clone();
             if self.focus == Some(FocusId::Search) {
@@ -625,8 +614,6 @@ impl OptionsUi {
                 | Page::Controls
                 | Page::KeyBinds
                 | Page::ModBrowser
-                | Page::ShaderPacks
-                | Page::ShaderOptions
                 | Page::VideoDisplay
                 | Page::VideoAdvanced
                 | Page::ControlsTouch

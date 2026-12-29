@@ -779,52 +779,28 @@ pub fn draw_mojang_loading(
         bar_y + 5,
     ];
     {
-        let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
-        let (uw, uh) = (ui.w, ui.h);
-        let logo_h = (uw * 0.75).min(uh) * 0.25;
-        let max_w = (logo_h * 4.0).min(uw * 0.82).max(140.0);
-        let mut title_size = (logo_h * 0.40).clamp(16.0, 44.0);
-        let icon_s = title_size * 0.92;
-        let gap = (title_size * 0.36).max(8.0);
-        let measured = ui.measure(Face::Semibold, title_size, "MOJANG STUDIOS");
-        if icon_s + gap + measured > max_w && measured > 0.0 {
-            let scale = max_w / (icon_s + gap + measured);
-            title_size = (title_size * scale).max(12.0);
-        }
-        let icon_s = title_size * 0.92;
-        let gap = (title_size * 0.36).max(8.0);
-        let measured = ui.measure(Face::Semibold, title_size, "MOJANG STUDIOS");
-        let total_w = icon_s + gap + measured;
-        let left_x = uw * 0.5 - total_w * 0.5;
-        let center_y = uh * 0.5;
-        let iy = center_y - icon_s * 0.5;
-        // Minimal white Mojang-style mark beside centered MOJANG STUDIOS wordmark.
-        ui.rounded(left_x, iy, icon_s, icon_s, icon_s * 0.22, BOOT_TEXT);
-        let cut = icon_s * 0.22;
-        ui.rounded(
-            left_x + cut,
-            iy + cut,
-            icon_s - 2.0 * cut,
-            icon_s - 2.0 * cut,
-            cut * 0.4,
-            bg,
+        // App logo vector (ic_launcher_foreground.xml isometric cube on 108x108 grid)
+        // shown before the player's own mojangstudios.png is loaded. No Mojang text.
+        let cube_box = (w * 0.75).min(h) * 0.42;
+        let s = cube_box / 108.0;
+        let ox = w * 0.5 - 54.0 * s;
+        let oy = h * 0.5 - 54.0 * s;
+        let pt = |x: f32, y: f32| [ox + x * s, oy + y * s];
+        batch.fill_quad(
+            atlas,
+            [pt(54.0, 26.0), pt(78.25, 40.0), pt(54.0, 54.0), pt(29.75, 40.0)],
+            0xFFFF_FFFF,
         );
-        ui.fill(
-            left_x + cut * 1.45,
-            iy + icon_s * 0.42,
-            icon_s - cut * 2.9,
-            icon_s * 0.16,
-            BOOT_TEXT,
+        batch.fill_quad(
+            atlas,
+            [pt(29.75, 40.0), pt(54.0, 54.0), pt(54.0, 82.0), pt(29.75, 68.0)],
+            0xFFE6_E6E6,
         );
-        ui.text(
-            Face::Semibold,
-            title_size,
-            left_x + icon_s + gap,
-            center_y - title_size * 0.55,
-            BOOT_TEXT,
-            "MOJANG STUDIOS",
+        batch.fill_quad(
+            atlas,
+            [pt(54.0, 54.0), pt(78.25, 40.0), pt(78.25, 68.0), pt(54.0, 82.0)],
+            0xFFCC_CCCC,
         );
-        ui.finish();
     }
     let white = u32::MAX;
     let fill = |batch: &mut HudBatch, fx0: i32, fy0: i32, fx1: i32, fy1: i32| {

@@ -671,21 +671,25 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
     ];
     if cfg!(target_os = "android") {
         pages.insert(1, (Page::Display, vec![
-            ("Display", [
-                (DisplayOption::Cutout, "Choose whether the game window includes the area around the camera cutout."),
-                (DisplayOption::Orientation, "Choose which screen orientations the game may use."),
-                (DisplayOption::Rotation, "Follow the device, follow it upside down, or fix the screen in one position."),
-                (DisplayOption::Aspect, "Fit the game to an aspect ratio within the display."),
-            ].into_iter().map(display_setting).collect()),
-            ("HUD Safe Zone", [
+            ("Display", {
+                let mut items: Vec<Setting> = [
+                    (DisplayOption::Cutout, "Choose whether the game window includes the area around the camera cutout."),
+                    (DisplayOption::Orientation, "Choose which screen orientations the game may use."),
+                    (DisplayOption::Rotation, "Follow the device, follow it upside down, or fix the screen in one position."),
+                    (DisplayOption::Aspect, "Fit the game to an aspect ratio within the display."),
+                ].into_iter().map(display_setting).collect();
+                items.push(h(
+                    H::ResolutionScale,
+                    High,
+                    "World pixels per screen pixel (20–100%). Below 100% is faster on the GPU.",
+                ));
+                items
+            }),
+            ("Safe Zone", [
                 (DisplayOption::SafeHorizontal, "Move the HUD inward from the left and right edges."),
                 (DisplayOption::SafeVertical, "Move the HUD inward from the top and bottom edges."),
-            ].into_iter().map(display_setting).collect()),
-            ("Button Safe Zone", [
                 (DisplayOption::ButtonsHorizontal, "Move H, the extra buttons and Back inward from the left and right edges."),
                 (DisplayOption::ButtonsVertical, "Move H, the extra buttons and Back inward from the top and bottom edges."),
-            ].into_iter().map(display_setting).collect()),
-            ("Interface Safe Zone", [
                 (DisplayOption::InterfaceHorizontal, "Move menus inward from the left and right edges."),
                 (DisplayOption::InterfaceVertical, "Move menus inward from the top and bottom edges. The applied margin leaves room for menu buttons at the current GUI scale."),
             ].into_iter().map(display_setting).collect()),
@@ -966,7 +970,7 @@ impl H {
                 Some(i as f32 / (LOD_STEPS.len() - 1) as f32)
             }
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
-            H::ResolutionScale => Some((g.resolution_scale as f32 - 25.0) / 175.0),
+            H::ResolutionScale => Some((g.resolution_scale.clamp(20, 100) as f32 - 20.0) / 80.0),
             H::TargetFps => Some((g.target_fps as f32 - 30.0) / 210.0),
             H::UpscalingSharpness => Some(g.upscaling_sharpness as f32 / 100.0),
             // Auto, then 10..480 by 10.
@@ -987,7 +991,7 @@ impl H {
             H::EntityCullingPrecheck => Some(32),
             H::UploadBudget => Some((UPLOAD_STEPS.len() - 1) as u32),
             H::Workers => Some(max_workers()),
-            H::ResolutionScale => Some(35),
+            H::ResolutionScale => Some(16),
             H::TargetFps => Some(42),
             H::UpscalingSharpness => Some(20),
             H::HdrPaperWhite | H::HdrUiBrightness => Some(crate::graphics::NITS_STEPS),
@@ -1088,7 +1092,7 @@ impl H {
                 ),
                 n => labelled("Worker Threads", n),
             },
-            H::ResolutionScale => labelled_percent("Resolution Scale", g.resolution_scale),
+            H::ResolutionScale => labelled_percent("Screen Resolution", g.resolution_scale.clamp(20, 100)),
             H::DynamicResolution => labelled("Dynamic Resolution", on_off(g.dynamic_resolution)),
             H::TargetFps => labelled("Target FPS", g.target_fps),
             H::Antialiasing => labelled(
@@ -1162,7 +1166,7 @@ impl H {
                 g.lod_distance = LOD_STEPS[(v * (LOD_STEPS.len() - 1) as f32).round() as usize]
             }
             H::Workers => g.workers = (v * max_workers() as f32).round() as u32,
-            H::ResolutionScale => g.resolution_scale = (25.0 + (v * 35.0).round() * 5.0) as u32,
+            H::ResolutionScale => g.resolution_scale = (20.0 + (v * 16.0).round() * 5.0).clamp(20.0, 100.0) as u32,
             H::TargetFps => g.target_fps = (30.0 + (v * 42.0).round() * 5.0) as u32,
             H::UpscalingSharpness => g.upscaling_sharpness = (v * 20.0).round() as u32 * 5,
             H::HdrPaperWhite => g.hdr_paper_white = crate::graphics::nits_at(v),

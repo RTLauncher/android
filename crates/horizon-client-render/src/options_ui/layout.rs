@@ -122,8 +122,6 @@ impl OptionsUi {
                 | Page::Controls
                 | Page::KeyBinds
                 | Page::ModBrowser
-                | Page::ShaderPacks
-                | Page::ShaderOptions
                 | Page::VideoDisplay
                 | Page::VideoAdvanced
                 | Page::ControlsTouch
@@ -658,8 +656,6 @@ impl OptionsUi {
                     Page::Video
                         | Page::Controls
                         | Page::ModBrowser
-                        | Page::ShaderPacks
-                        | Page::ShaderOptions
                         | Page::VideoDisplay
                         | Page::VideoAdvanced
                         | Page::ControlsTouch
@@ -695,8 +691,6 @@ impl OptionsUi {
                         Page::Video
                             | Page::Controls
                             | Page::ModBrowser
-                            | Page::ShaderPacks
-                            | Page::ShaderOptions
                             | Page::VideoDisplay
                             | Page::VideoAdvanced
                             | Page::ControlsTouch
@@ -739,36 +733,8 @@ impl OptionsUi {
                             row: 0,
                         });
                     }
-                } else if let Some((left, preview, _)) = wardrobe {
-                    top = 58.0;
-                    for (i, key) in ["starexx.wardrobe.skins_tab", "starexx.wardrobe.capes_tab"]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let capes = i == 1;
-                        let label = if self.skin.capes == capes {
-                            tr(key).with_color(0x55_FF_55)
-                        } else {
-                            tr(key)
-                        };
-                        out.push(button(
-                            list_left + i as f32 * (pair_w + 10.0),
-                            33.0,
-                            pair_w,
-                            label,
-                            Act::WardrobeTab(capes),
-                        ));
-                    }
-                    out.push(button(
-                        left,
-                        h - 55.0,
-                        preview,
-                        generic(
-                            "starexx.wardrobe.rotate",
-                            on_off(self.skin.auto_rotate_since.is_some()),
-                        ),
-                        Act::AutoRotateWardrobe,
-                    ));
+                } else if wardrobe.is_some() {
+                    top = 33.0;
                 }
                 let (text_left, text_w) = if wardrobe.is_some() {
                     (list_left, list_w)
@@ -977,10 +943,9 @@ impl OptionsUi {
                     Page::ShaderPacks => Some(("pack.openFolder", Act::ShaderOpenFolder)),
                     // Mods page removed.
                     Page::NativeGame => None,
-                    Page::Skin if self.viewing_wardrobe_capes() => {
-                        Some(("starexx.wardrobe.open_folder", Act::OpenWardrobeFolder))
+                    Page::Wardrobe if self.skin_page => {
+                        Some(("Open Skin Folder", Act::OpenSkinFolder))
                     }
-                    Page::Skin if self.skin_page => Some(("Open Skin Folder", Act::OpenSkinFolder)),
                     _ => None,
                 };
                 let wardrobe_pending = wardrobe.is_some() && self.wardrobe_sync_pending();
@@ -989,7 +954,7 @@ impl OptionsUi {
                 } else {
                     "gui.done"
                 };
-                if page == Page::Skin && self.wardrobe_saving() {
+                if page == Page::Wardrobe && self.wardrobe_saving() {
                     out.push(inactive(done(h - 27.0)));
                 } else if wardrobe_pending && self.wardrobe_sync_failed {
                     out.push(button(

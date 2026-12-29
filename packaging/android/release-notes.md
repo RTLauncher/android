@@ -1,11 +1,11 @@
 ### Changes
-- **3D Title Edition Banner:** ported the 3D `RUST EDITION` title banner renderer (`rust_edition.obj`) from Horizon 26.4.1 into 26.3, shaded from the player's own `edition.png` palette.
-- **No Bundled Mojang Logo PNGs:** removed shipped `mojang_studios.png` / `mojangstudios.png` files; the splash screen renders in code until the player's own game files are loaded.
-- **Controls Storage Cleanup:** stopped creating legacy `config/controls/pocket`, `config/controls/classic`, and `config/controls/touch.json`; active touch settings now live in `config/settings.json` under `"touch"`, `touch-layout.json` stays in `config/controls`, and `horizon-controller.txt` is renamed to `controller.txt` (with legacy read fallback).
-- **Skin Customization & Wardrobe:** moved the 3D skin preview, **Import Skin**, **Import Cape**, **Ely.by Skins**, skin **Model** selector, and **Open Skin Folder** into a dedicated **Wardrobe** screen; removed the `Account:` button from **Skin Customization** and centered the normal buttons (2 per row).
-- **Online Options:** the **Accounts** button now shows the selected account (`Accounts (<SelectedAccount>)`).
-- **Ely.by Sign-in:** aligned the bottom **Back** button width with the **Log in** / **Register** row to fix the three-button layout inconsistency.
-- **Controls Editor:** added a dark Material Design 2 unsaved-changes confirmation alert (**Save** / **Discard** / **Cancel**) when exiting without saving.
+- **Accessibility:** placed the **AI Agent** button directly to the right of **High Contrast Block Outlines**.
+- **Skin Customization & Wardrobe:** moved **Open Skin Folder** to the bottom left of **Done** on the **Wardrobe** screen (keeping **Wardrobe** in **Skin Customization**), merged **Skins** and **Capes** into a single screen, removed the skin viewer background box, and removed the **Auto-rotate** button.
+- **Display & Video Settings:** unified the **Safe Zone** sliders under a single **Safe Zone** heading, added the **Screen Resolution** slider (20–100%) in **Display...**, and made **Fullbright** visible in **Video Settings**.
+- **Shaders Screen:** removed the search box.
+- **First Login & Accounts:** updated the first-login heading to `Let's get signed in` **RTLauncher** and removed the `Playing as` screen after sign-in.
+- **Realms:** replaced `launcher` with `RTLauncher` in the sign-in notice.
+- **Splash Screen:** replaced the fallback `MOJANG STUDIOS` text with the app's isometric cube vector logo before game files load.
 
 ---
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

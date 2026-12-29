@@ -3439,8 +3439,6 @@ impl OptionsUi {
                     | Page::Controls
                     | Page::KeyBinds
                     | Page::ModBrowser
-                    | Page::ShaderPacks
-                    | Page::ShaderOptions
                     | Page::VideoDisplay
                     | Page::VideoAdvanced
                     | Page::ControlsTouch
@@ -3779,16 +3777,7 @@ impl OptionsUi {
                     150.0,
                 )),
             ),
-            Row::Buttons(
-                button(
-                    0.0,
-                    0.0,
-                    310.0,
-                    tr("starexx.wardrobe.import_cape"),
-                    Act::ImportCape,
-                ),
-                None,
-            ),
+
         ];
         for pair in self.wardrobe_capes.chunks(2) {
             let card = |(id, title): &(String, String)| {
@@ -4092,8 +4081,6 @@ impl OptionsUi {
                 | Page::Controls
                 | Page::KeyBinds
                 | Page::ModBrowser
-                | Page::ShaderPacks
-                | Page::ShaderOptions
                 | Page::VideoDisplay
                 | Page::VideoAdvanced
                 | Page::ControlsTouch
@@ -4681,20 +4668,7 @@ impl OptionsUi {
                         ),
                     });
                 }
-                if self.wardrobe_enabled && page.capes {
-                    rows.extend(self.cape_rows());
-                    rows.push(Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            310.0,
-                            Text::literal("Open Skin Folder"),
-                            Act::OpenSkinFolder,
-                        ),
-                        None,
-                    ));
-                    return rows;
-                }
+
                 let model = if page.choice.slim { "Slim" } else { "Classic" };
                 let model = button(
                     0.0,
@@ -4782,16 +4756,10 @@ impl OptionsUi {
                         "their name has on ely.by (yours too, on Default)".into(),
                     ));
                 }
-                rows.push(Row::Buttons(
-                    button(
-                        0.0,
-                        0.0,
-                        310.0,
-                        Text::literal("Open Skin Folder"),
-                        Act::OpenSkinFolder,
-                    ),
-                    None,
-                ));
+                if self.wardrobe_enabled {
+                    rows.push(Row::Header("starexx.wardrobe.capes_tab"));
+                    rows.extend(self.cape_rows());
+                }
                 rows
             }
             Page::Video => self.filter_option_rows(self.video_rows_group(s, 0)),
@@ -5098,19 +5066,19 @@ impl OptionsUi {
                         Act::Push(Page::Controls),
                     )),
                 )];
-                rows.extend(pairs(&ACCESSIBILITY_OPTIONS[1..]));
-                if horizon_extras() {
-                    rows.push(Row::Buttons(
+                rows.extend(pairs(&ACCESSIBILITY_OPTIONS[1..ACCESSIBILITY_OPTIONS.len() - 1]));
+                rows.push(Row::Buttons(
+                    option_widget(s, Opt::HighContrastBlockOutlines, 0.0, 0.0, 150.0),
+                    horizon_extras().then(|| {
                         button(
                             0.0,
                             0.0,
                             150.0,
                             tr("horizon.pages.open.agent"),
                             Act::Push(Page::Agent),
-                        ),
-                        None,
-                    ));
-                }
+                        )
+                    }),
+                ));
                 rows
             }
             Page::Font => pairs(&[Opt::ForceUnicode, Opt::JapaneseGlyphs]),
@@ -5399,6 +5367,11 @@ impl OptionsUi {
                 Opt::AttackIndicator,
                 Opt::ChunkFade,
             ]));
+            if !s.fullbright_held {
+                let mut fb = self.extra_button(s, crate::extras::Item::Fullbright);
+                fb.w = 150.0;
+                rows.push(Row::Buttons(fb, None));
+            }
             return rows;
         }
         for (gfx_page, groups) in crate::graphics_ui::rows() {
@@ -6640,8 +6613,6 @@ impl OptionsUi {
                     | Page::Controls
                     | Page::KeyBinds
                     | Page::ModBrowser
-                    | Page::ShaderPacks
-                    | Page::ShaderOptions
                     | Page::VideoDisplay
                     | Page::VideoAdvanced
                     | Page::ControlsTouch

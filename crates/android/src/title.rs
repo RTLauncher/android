@@ -1424,6 +1424,14 @@ impl Title {
     /// The world a finished backup made before its upgrade opens next.
     /// The Realms screen's workers: a join that came back connects (`GetServerDetailsTask`
     /// handing over to `ConnectScreen`).
+    /// Closes the account screen immediately once sign-in or offline creation completes.
+    pub fn close_finished_account(&mut self) {
+        if let Mode::Account(screen) = &mut self.mode
+            && screen.auto_finish()
+        {
+            self.mode = Mode::Main;
+        }
+    }
     fn poll_realms(&mut self) {
         if let Mode::Realms(screen) = &mut self.mode
             && let crate::realms::Outcome::Connect(address) = screen.poll()

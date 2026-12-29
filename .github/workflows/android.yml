@@ -16,6 +16,10 @@ on:
         description: Sign with the release key and publish a GitHub Release (all 4 ABIs)
         type: boolean
         default: false
+      mark_prerelease:
+        description: When publish_release is true, mark the release-signed tag as pre-release instead of latest
+        type: boolean
+        default: false
       publish_preview:
         description: Publish a GitHub pre-release (arm64-v8a preview APK, NEVER marked latest)
         type: boolean
@@ -202,6 +206,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IS_PREVIEW: ${{ inputs.publish_preview && 'true' || 'false' }}
+          MARK_PRERELEASE: ${{ inputs.mark_prerelease && 'true' || 'false' }}
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           if [ "$IS_PREVIEW" = "true" ]; then
@@ -215,7 +220,11 @@ jobs:
           else
             TAG="v${APK_VERSION}"
             TITLE="RTLauncher $TAG"
-            FLAG="--latest"
+            if [ "$MARK_PRERELEASE" = "true" ]; then
+              FLAG="--prerelease"
+            else
+              FLAG="--latest"
+            fi
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" target/android/rtlauncher-*.apk --clobber
