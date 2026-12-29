@@ -943,6 +943,9 @@ impl OptionsUi {
                     Page::ShaderPacks => Some(("pack.openFolder", Act::ShaderOpenFolder)),
                     // Mods page removed.
                     Page::NativeGame => None,
+                    Page::Skin if self.skin_page => {
+                        Some(("Wardrobe", Act::Push(Page::Wardrobe)))
+                    }
                     Page::Wardrobe if self.skin_page => {
                         Some(("Open Skin Folder", Act::OpenSkinFolder))
                     }

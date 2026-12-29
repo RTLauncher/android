@@ -764,6 +764,7 @@ impl Game<'_> {
     pub(super) fn settle_title_toasts(&mut self) {
         let pending = self.title.as_mut().and_then(|title| {
             title.poll_backup();
+            title.close_finished_account();
             title.take_pending_toast()
         });
         if let Some(toast) = pending.and_then(|toast| self.add_system_toast(toast))

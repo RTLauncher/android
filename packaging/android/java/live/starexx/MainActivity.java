@@ -412,8 +412,18 @@ public class MainActivity extends NativeActivity {
             controlsOverlay.setVisibility(View.GONE);
             String shared = sharedFolder(this);
             File base = shared != null ? new File(shared) : getFilesDir();
-            File defFile = new File(base, "config/controls/default.json");
-            if (!defFile.isFile()) {
+            File controlsDir = new File(base, "config/controls");
+            boolean hasAnyJson = false;
+            File[] existing = controlsDir.listFiles();
+            if (existing != null) {
+                for (File f : existing) {
+                    if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+                        hasAnyJson = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasAnyJson) {
                 ControlEditorActivity.fetchDefaultAsync(this, false, new Runnable() {
                     @Override
                     public void run() {

@@ -74,7 +74,6 @@ public final class ControlEditorActivity extends Activity {
     private static final String PREFS_NAME = "app_prefs";
     private static final String PREF_ACTIVE_MAP = "active_controlmap";
     private static final int BG_BACKDROP = 0x99333333; // #333 at 60% opacity over Game screen
-    private static final String DEFAULT_JSON_URL = "https://raw.githubusercontent.com/RTLauncher/android/main/controls/default.json";
     private static final int PANEL_BG = 0xFF111111;    // solid #111, no transparency
     private static final int PANEL_BORDER = 0xFF2A2A2A;
     private static final int ACCENT = 0xFFF0323E;
@@ -744,18 +743,6 @@ public final class ControlEditorActivity extends Activity {
                             }
                         }
                     } catch (Throwable ignored) {
-                    }
-
-                    if (savedCount == 0) {
-                        byte[] data = downloadBytes(DEFAULT_JSON_URL, false);
-                        if (!isValidControlJson(data)) {
-                            return;
-                        }
-                        File target = new File(dir, "default.json");
-                        FileOutputStream fos = new FileOutputStream(target);
-                        fos.write(data);
-                        fos.close();
-                        preferred = "default.json";
                     }
 
                     File active = new File(dir, "active.txt");

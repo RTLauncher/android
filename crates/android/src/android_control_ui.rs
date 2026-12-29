@@ -866,20 +866,20 @@ impl TouchUi {
         None
     }
     pub fn draw(&self, b: &mut HudBatch, a: &HudAtlas, menu: bool) {
+        let prev_opacity = crate::android_controls::current_hud_opacity_scale();
         if menu
             && !self.classic_mode
             && self.virtual_mouse
-            && crate::android_controls::current_hud_opacity_scale() > 0.01
+            && prev_opacity > 0.01
         {
             let [lmb, rmb] = mouse_button_rects(b.width, b.height);
             button(b, a, "LMB", lmb.0[0], lmb.0[1], lmb.0[2]);
             button(b, a, "RMB", rmb.0[0], rmb.0[1], rmb.0[2]);
         }
+        // Quick Keys ignore global controls transparency.
+        crate::android_controls::set_current_hud_opacity_scale(1.0);
         if !self.expanded {
-            if self.more_button_visible
-                && !self.classic_mode
-                && crate::android_controls::current_hud_opacity_scale() > 0.01
-            {
+            if self.more_button_visible && !self.classic_mode {
                 button(
                     b,
                     a,
@@ -889,6 +889,7 @@ impl TouchUi {
                     33.0,
                 );
             }
+            crate::android_controls::set_current_hud_opacity_scale(prev_opacity);
             return;
         }
         for (label, x, width) in [
@@ -931,6 +932,7 @@ impl TouchUi {
                 48.0,
             );
         }
+        crate::android_controls::set_current_hud_opacity_scale(prev_opacity);
     }
     pub fn keyboard_touch(
         &mut self,

@@ -348,7 +348,7 @@ public final class ControlsOverlayView extends View {
             if (hideGui && !b.hasSpecialGui) {
                 continue;
             }
-            float effOp = hideGui
+            float effOp = b.hasSpecialGui
                     ? Math.max(0.25f, Math.min(1f, b.opacity / 100f))
                     : Math.max(0f, Math.min(1f, b.opacity / 100f)) * globalOpacity;
             if (effOp <= 0.01f) {

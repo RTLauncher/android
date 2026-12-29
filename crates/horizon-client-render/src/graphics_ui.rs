@@ -683,6 +683,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                     High,
                     "World pixels per screen pixel (20–100%). Below 100% is faster on the GPU.",
                 ));
+                items.push(e(crate::extras::Item::Fullbright, None));
                 items
             }),
             ("Safe Zone", [
@@ -1148,7 +1149,7 @@ impl H {
                     Overlay::Off => "Off",
                     Overlay::Fps => "FPS",
                     Overlay::Graph => "FPS and Graph",
-                    Overlay::Stats => "Full Stats",
+                    Overlay::Stats => "FPS and Graph",
                 },
             ),
         }
@@ -1286,7 +1287,7 @@ impl H {
             }
             H::Overlay => {
                 g.overlay = step(
-                    &[Overlay::Off, Overlay::Fps, Overlay::Graph, Overlay::Stats],
+                    &[Overlay::Off, Overlay::Fps, Overlay::Graph],
                     g.overlay,
                     back,
                 )

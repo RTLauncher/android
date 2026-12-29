@@ -4634,18 +4634,7 @@ impl OptionsUi {
             Page::Skin => {
                 let mut opts: Vec<Opt> = (0..MODEL_PART_KEYS.len()).map(Opt::ModelPart).collect();
                 opts.push(Opt::MainHand);
-                let mut rows = pairs(&opts);
-                rows.push(Row::Buttons(
-                    button(
-                        0.0,
-                        0.0,
-                        310.0,
-                        Text::literal("Wardrobe"),
-                        Act::Push(Page::Wardrobe),
-                    ),
-                    None,
-                ));
-                rows
+                pairs(&opts)
             }
             Page::Wardrobe => {
                 if self.wardrobe_saving() {
@@ -4757,8 +4746,21 @@ impl OptionsUi {
                     ));
                 }
                 if self.wardrobe_enabled {
-                    rows.push(Row::Header("starexx.wardrobe.capes_tab"));
-                    rows.extend(self.cape_rows());
+                    let cape_items = self.cape_rows();
+                    // Place Account Cape / Hide Cape row right next to the top controls without a heading
+                    let mut top_insert = 0;
+                    for (idx, r) in rows.iter().enumerate() {
+                        if matches!(r, Row::Buttons(..)) {
+                            top_insert = idx + 1;
+                        }
+                    }
+                    if top_insert > 0 {
+                        let tail = rows.split_off(top_insert);
+                        rows.extend(cape_items);
+                        rows.extend(tail);
+                    } else {
+                        rows.extend(cape_items);
+                    }
                 }
                 rows
             }
@@ -4931,6 +4933,18 @@ impl OptionsUi {
                             0.0,
                             150.0,
                         )),
+                    ));
+                }
+                if horizon_extras() {
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            310.0,
+                            Text::literal("Extra Settings"),
+                            Act::Push(Page::Extras),
+                        ),
+                        None,
                     ));
                 }
                 self.filter_option_rows(rows)
@@ -5367,11 +5381,6 @@ impl OptionsUi {
                 Opt::AttackIndicator,
                 Opt::ChunkFade,
             ]));
-            if !s.fullbright_held {
-                let mut fb = self.extra_button(s, crate::extras::Item::Fullbright);
-                fb.w = 150.0;
-                rows.push(Row::Buttons(fb, None));
-            }
             return rows;
         }
         for (gfx_page, groups) in crate::graphics_ui::rows() {

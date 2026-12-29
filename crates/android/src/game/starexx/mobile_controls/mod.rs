@@ -776,21 +776,17 @@ impl Game<'_> {
                         self.loom_release();
                     }
                     self.mobile.ui.cancel();
-                    if matches!(self.screen, Screen::Playing) {
-                        self.mobile.controls.settings.virtual_mouse_enabled =
-                            !self.mobile.controls.settings.virtual_mouse_enabled;
-                        self.mobile.ui.virtual_mouse =
-                            self.mobile.controls.settings.virtual_mouse_enabled;
-                        self.settings.touch = self.mobile.controls.settings.clone();
-                        let _ = self.mobile.controls.settings.save();
-                    } else {
-                        self.mobile.ui.menu_direct_pointer = !self.mobile.ui.menu_direct_pointer;
-                        self.mobile.controls.settings.virtual_mouse_hidden =
-                            self.mobile.ui.menu_direct_pointer;
-                        self.settings.touch = self.mobile.controls.settings.clone();
-                        let _ = self.mobile.controls.settings.save();
-                        self.android_sync_pointer();
-                    }
+                    let enable = !self.mobile.ui.virtual_mouse;
+                    self.mobile.controls.settings.virtual_mouse_enabled = enable;
+                    self.mobile.controls.settings.virtual_mouse_hidden = !enable;
+                    self.mobile.ui.virtual_mouse = enable;
+                    self.mobile.ui.menu_direct_pointer = !enable;
+                    self.mobile.ui.classic_in_game_mouse =
+                        enable && matches!(self.screen, Screen::Playing);
+                    self.settings.touch = self.mobile.controls.settings.clone();
+                    let _ = self.mobile.controls.settings.save();
+                    self.android_sync_pointer();
+                    self.android_touch_haptic(14);
                 }
                 touch_hud::ControlEvent::ToggleGui => {
                     self.ui.hide_gui = !self.ui.hide_gui;

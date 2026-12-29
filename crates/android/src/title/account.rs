@@ -230,10 +230,14 @@ impl Screen {
                 }
             }
             Page::Add => {
-                let line = crate::text::Text::literal("Let's get signed in ")
-                    .append(crate::text::Text::literal("RTLauncher").bold());
-                let tw = atlas.font.width_text(&line);
-                batch.text_styled(atlas, &line, ((w - tw) / 2.0).floor(), 50.0, u32::MAX, true);
+                if self.first_launch {
+                    let line = crate::text::Text::literal("Let's sign in to ")
+                        .append(crate::text::Text::literal("RTLauncher").bold());
+                    let tw = atlas.font.width_text(&line);
+                    batch.text_styled(atlas, &line, ((w - tw) / 2.0).floor(), 50.0, u32::MAX, true);
+                } else {
+                    centered(atlas, batch, "Choose an account type", 50.0, u32::MAX);
+                }
             }
             Page::List => {
                 let list = accounts::profiles();
@@ -275,7 +279,7 @@ impl Screen {
             };
         }
         match self.page {
-            Page::Signing => vec![b(50.0, h - 28.0, 200.0, tr("done"), true, 69)],
+            Page::Signing => Vec::new(),
             Page::Add => {
                 let mut out = vec![
                     b(50.0, 80.0, 200.0, "Microsoft".into(), true, 60),
@@ -543,7 +547,7 @@ impl Screen {
         if self.page == Page::Signing
             && matches!(
                 accounts::state(),
-                State::SignedIn(_) | State::OfflineProfile(_)
+                State::SignedIn(_) | State::OfflineProfile(_) | State::Offline
             )
         {
             self.clear();

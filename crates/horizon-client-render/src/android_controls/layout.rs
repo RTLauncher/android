@@ -811,7 +811,11 @@ impl Settings {
         }
         let primary = Self::touch_config_file(game_home);
         if primary.is_file() {
-            Self::load_from(&primary)
+            let loaded = Self::load_from(&primary);
+            if loaded.save_home(game_home).is_ok() {
+                let _ = std::fs::remove_file(&primary);
+            }
+            loaded
         } else {
             Self::load_from(&crate::logging::home_of(game_home).join("horizon-touch.json"))
         }
