@@ -44,9 +44,9 @@ LABEL = "RTLauncher"
 # CI builds, signed with that repository's test key: the release key stays out of it.
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
-# Version scheme: v0.1(000 + n), incrementing by +1 each release (v0.1000, v0.1001, ...).
-VERSION_NAME = "0.1005"
-VERSION_CODE = 6
+# Version scheme: v0.1 = 26.3, v0.2 = 26.4/26.4.1.
+VERSION_NAME = "0.2006"
+VERSION_CODE = 8
 MIN_SDK = 26  # AAudio (cpal)
 TARGET_SDK = 35
 PLATFORM = 36
