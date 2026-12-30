@@ -389,7 +389,7 @@ impl Game<'_> {
                     digits_set(port, text, cursor, anchor);
                 }
             }
-            "chat" => { let _ = (text, cursor, anchor); },
+            "chat" => self.chat_set_text(text, cursor, anchor),
             "command" => { let _ = (text, cursor, anchor); },
             "dialog" => { let _ = (text, cursor, anchor); },
             _ => {

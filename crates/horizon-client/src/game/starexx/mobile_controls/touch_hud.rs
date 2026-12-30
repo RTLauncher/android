@@ -213,18 +213,14 @@ impl TouchHud {
                 path = dir.join(&active);
                 let _ = fs::write(dir.join("active.txt"), active.as_bytes());
             } else {
+                // Keep defaults in memory only; MainActivity fetches control JSONs from GitHub.
                 let (btns, sticks) = seed_defaults();
-                let json = encode_compact_json(&btns, &sticks);
-                active = "default.json".to_owned();
-                path = dir.join(&active);
-                let _ = fs::write(&path, json.as_bytes());
-                let _ = fs::write(dir.join("active.txt"), active.as_bytes());
                 self.buttons = btns;
                 self.sticks = sticks;
                 self.reset_runtime_state();
-                self.active_file = active;
-                self.active_mtime = file_mtime(&dir.join("active.txt"));
-                self.json_mtime = file_mtime(&path);
+                self.active_file.clear();
+                self.active_mtime = None;
+                self.json_mtime = None;
                 self.loaded = true;
                 self.overlay_dirty = true;
                 self.last_check = Some(Instant::now());

@@ -126,6 +126,15 @@ public class MainActivity extends NativeActivity {
                 // The game then marks no build as made for this install: none loads.
             }
         }
+        String sourceDir = getApplicationInfo().sourceDir;
+        if (sourceDir != null) {
+            try {
+                // Exact path to this installed signed APK, used by the delta patch updater.
+                Os.setenv("APK_SOURCE_DIR", sourceDir, true);
+            } catch (ErrnoException ignored) {
+                // Patch updater falls back to downloading the full APK.
+            }
+        }
         File build = NativeMods.chosen(this, versionName());
         if (build != null) {
             try {
@@ -412,8 +421,18 @@ public class MainActivity extends NativeActivity {
             controlsOverlay.setVisibility(View.GONE);
             String shared = sharedFolder(this);
             File base = shared != null ? new File(shared) : getFilesDir();
-            File defFile = new File(base, "config/controls/default.json");
-            if (!defFile.isFile()) {
+            File controlsDir = new File(base, "config/controls");
+            boolean hasAnyJson = false;
+            File[] existing = controlsDir.listFiles();
+            if (existing != null) {
+                for (File f : existing) {
+                    if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+                        hasAnyJson = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasAnyJson) {
                 ControlEditorActivity.fetchDefaultAsync(this, false, new Runnable() {
                     @Override
                     public void run() {

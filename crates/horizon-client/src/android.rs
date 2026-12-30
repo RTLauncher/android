@@ -657,8 +657,6 @@ const NO_MEDIA_SUBDIRS: &[&str] = &[
     "config",
     "config/controls",
     "config/controls/controller",
-    "config/controls/pocket",
-    "config/controls/classic",
     "other",
 ];
 

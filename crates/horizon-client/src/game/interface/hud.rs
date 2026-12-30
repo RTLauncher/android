@@ -86,7 +86,9 @@ impl Game<'_> {
         self.frame_graph
             .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
         self.draw_pad_over_hud(batch);
+        self.draw_slot_touch(batch);
         self.draw_touch(batch);
+        self.draw_chat_bar(batch);
         #[cfg(target_os = "android")]
         {
             self.draw_files_offer(batch);

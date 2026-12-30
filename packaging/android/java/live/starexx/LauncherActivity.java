@@ -6,13 +6,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.database.Cursor;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Rect;
+import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -173,18 +170,13 @@ public final class LauncherActivity extends Activity {
         private final int[] look;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final Rect srcHalf = new Rect();
-        private final RectF dstHalf = new RectF();
-        private final Bitmap mojangLogo;
-        private final Typeface titleFont;
+        private final Path logoPath = new Path();
         private final long start = SystemClock.uptimeMillis();
 
         RestartView(Context context, String message, int[] look) {
             super(context);
             this.message = message;
             this.look = look;
-            this.mojangLogo = BitmapFactory.decodeResource(context.getResources(), R.drawable.mojang_studios);
-            this.titleFont = Typeface.create("sans-serif-medium", Typeface.BOLD);
         }
 
         private static int alpha(int color, float a) {
@@ -206,14 +198,16 @@ public final class LauncherActivity extends Activity {
             canvas.drawRoundRect(rect, r, r, paint);
         }
 
-        /** Text centred on `cx` with its top at `top`, as the launcher's `text_centered`. */
-        private void text(String s, float cx, float top, float size, Typeface face, int color) {
+        private void drawCubeFace(float ox, float oy, float s, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int color) {
+            logoPath.reset();
+            logoPath.moveTo(ox + x1 * s, oy + y1 * s);
+            logoPath.lineTo(ox + x2 * s, oy + y2 * s);
+            logoPath.lineTo(ox + x3 * s, oy + y3 * s);
+            logoPath.lineTo(ox + x4 * s, oy + y4 * s);
+            logoPath.close();
             paint.setStyle(Paint.Style.FILL);
-            paint.setTypeface(face);
-            paint.setTextSize(size);
-            paint.setTextAlign(Paint.Align.CENTER);
             paint.setColor(color);
-            canvas.drawText(s, cx, top - paint.ascent(), paint);
+            canvas.drawPath(logoPath, paint);
         }
 
         private Canvas canvas;
@@ -232,27 +226,13 @@ public final class LauncherActivity extends Activity {
             float cy = h * 0.5f;
             float logoH = Math.min(w * 0.75f, h) * 0.25f;
             float halfW = logoH * 2.0f;
-            if (mojangLogo != null && mojangLogo.getWidth() > 0 && mojangLogo.getHeight() > 1) {
-                int lw = mojangLogo.getWidth();
-                int lh = mojangLogo.getHeight();
-                int midH = lh / 2;
-                float topPx = (cy - logoH * 0.5f) * u;
-                float botPx = (cy + logoH * 0.5f) * u;
-                float leftPx = (cx - halfW) * u;
-                float midPx = cx * u;
-                float rightPx = (cx + halfW) * u;
-                paint.setFilterBitmap(true);
-                srcHalf.set(0, 0, lw, midH);
-                dstHalf.set(leftPx, topPx, midPx, botPx);
-                canvas.drawBitmap(mojangLogo, srcHalf, dstHalf, paint);
-                srcHalf.set(0, midH, lw, lh);
-                dstHalf.set(midPx, topPx, rightPx, botPx);
-                canvas.drawBitmap(mojangLogo, srcHalf, dstHalf, paint);
-            } else {
-                float titleSize = Math.max(18f, Math.min(logoH * 0.42f, 44f));
-                text("MOJANG STUDIOS", cx * u, (cy - titleSize * 0.5f) * u, titleSize * u,
-                        titleFont, white);
-            }
+            float cubeBox = Math.min(w * 0.75f, h) * 0.42f * u;
+            float s = cubeBox / 108f;
+            float ox = cx * u - 54f * s;
+            float oy = cy * u - 54f * s;
+            drawCubeFace(ox, oy, s, 54f, 26f, 78.25f, 40f, 54f, 54f, 29.75f, 40f, 0xFFFFFFFF);
+            drawCubeFace(ox, oy, s, 29.75f, 40f, 54f, 54f, 54f, 82f, 29.75f, 68f, 0xFFE6E6E6);
+            drawCubeFace(ox, oy, s, 54f, 54f, 78.25f, 40f, 78.25f, 68f, 54f, 82f, 0xFFCCCCCC);
 
             float barY = h * 0.8325f;
             float x0 = (cx - halfW) * u;

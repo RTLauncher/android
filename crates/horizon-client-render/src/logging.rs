@@ -221,12 +221,6 @@ pub fn controls_dir(home: &Path) -> PathBuf {
 pub fn controller_controls_dir(home: &Path) -> PathBuf {
     controls_dir(home).join("controller")
 }
-pub fn pocket_controls_dir(home: &Path) -> PathBuf {
-    controls_dir(home).join("pocket")
-}
-pub fn classic_controls_dir(home: &Path) -> PathBuf {
-    controls_dir(home).join("classic")
-}
 pub fn other_dir(home: &Path) -> PathBuf {
     home_of(home).join("other")
 }

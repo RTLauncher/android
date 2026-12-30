@@ -1020,7 +1020,7 @@ impl H {
                 Some(i as f32 / (LOD_STEPS.len() - 1) as f32)
             }
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
-            H::ResolutionScale => Some((g.resolution_scale as f32 - 50.0) / 150.0),
+            H::ResolutionScale => Some((g.resolution_scale.clamp(20, 100) as f32 - 20.0) / 80.0),
             H::TargetFps => Some((g.target_fps as f32 - 30.0) / 210.0),
             H::UpscalingSharpness => Some(g.upscaling_sharpness as f32 / 100.0),
             // Auto, then 10..480 by 10.
@@ -1036,6 +1036,68 @@ impl H {
             _ => None,
         }
     }
+    pub fn caption(self) -> &'static str {
+        match self {
+            H::Preset => "Preset",
+            H::Window => "Window",
+            H::LodDistance => "LOD Distance",
+            H::FarDetail => "Far Detail",
+            H::LodDiskCache => "LOD Disk Cache",
+            H::CaveCulling => "Cave Culling",
+            H::GpuCulling => "GPU Culling",
+            H::EntityCulling => "Entity Culling",
+            H::EntityCullingPrecheck => "Entity Culling Precheck",
+            H::ParticleCulling => "Particle Culling",
+            H::LeafCulling => "Leaf Culling",
+            H::OpaqueIce => "Opaque Ice",
+            H::GreedyMeshing => "Greedy Meshing",
+            H::CacheShulkerBoxes => "Shulker Boxes",
+            H::CacheSigns => "Signs",
+            H::CacheDecoratedPots => "Decorated Pots",
+            H::CacheBells => "Bells",
+            H::CacheChests => "Chests",
+            H::CacheBanners => "Banners",
+            H::CacheCopperGolemStatues => "Copper Golem Statues",
+            H::ChunkUpdates => "Chunk Updates",
+            H::UploadBudget => "Upload Budget",
+            H::Sky => "Sky",
+            H::Fog => "Fog",
+            H::Weather => "Weather",
+            H::AnimatedTextures => "Animated Textures",
+            H::DitherCutoutMips => "Distant Plant Dither",
+            H::SimpleDistantChunks => "Distant Chunks",
+            H::SimpleDistantDecorations => "Distant Decorations",
+            H::SimpleDistantMobs => "Distant Mobs",
+            H::PresentMode => "Present Mode",
+            H::Pacing => "Frame Pacing",
+            H::Workers => "Worker Threads",
+            H::ParallelTick => "Parallel Tick",
+            H::Overlay => "Performance Overlay",
+            H::ResolutionScale => "Resolution Scale",
+            H::DynamicResolution => "Dynamic Resolution",
+            H::TargetFps => "Target FPS",
+            H::Antialiasing => "Anti-aliasing",
+            H::Upscaling => "Upscaling",
+            H::UpscalingSharpness => "Upscaling Sharpness",
+            H::ScreenshotQuality => "Screenshot Quality",
+            H::FrameGeneration => "Frame Generation",
+            H::Hdr => "HDR",
+            H::HdrBlackLevel => "Black Level",
+            H::HdrCalibrate => "Calibrate HDR...",
+            H::HdrPeak => "Peak Brightness",
+            H::HdrPaperWhite => "Paper White",
+            H::HdrUiBrightness => "UI Brightness",
+            H::HdrColorBoost => "Color Boost",
+            H::HdrLook => "HDR Look",
+            H::BatteryMode => "Battery Mode",
+            H::ShadowCache => "Shadow Cache",
+            H::RayTracing => "Ray Tracing",
+            H::ShaderPacks => "Shaders...",
+            H::GraphicsApi => "Graphics API",
+            H::TerrainPipeline => "Terrain Pipeline",
+            H::TranslucentBatching => "Translucent Batching",
+        }
+    }
     pub fn slider_steps(self) -> Option<u32> {
         match self {
             H::ChunkUpdates => Some(64),
@@ -1045,7 +1107,7 @@ impl H {
             H::SimpleDistantDecorations => Some((SIMPLE_DECORATION_STEPS.len() - 1) as u32),
             H::SimpleDistantMobs => Some((SIMPLE_DISTANT_MOBS_STEPS.len() - 1) as u32),
             H::Workers => Some(max_workers()),
-            H::ResolutionScale => Some(30),
+            H::ResolutionScale => Some(16),
             H::TargetFps => Some(42),
             H::UpscalingSharpness => Some(20),
             H::HdrPaperWhite | H::HdrUiBrightness => Some(crate::graphics::NITS_STEPS),
@@ -1263,7 +1325,7 @@ impl H {
                 g.lod_distance = LOD_STEPS[(v * (LOD_STEPS.len() - 1) as f32).round() as usize]
             }
             H::Workers => g.workers = (v * max_workers() as f32).round() as u32,
-            H::ResolutionScale => g.resolution_scale = (50.0 + (v * 30.0).round() * 5.0) as u32,
+            H::ResolutionScale => g.resolution_scale = (20.0 + (v.clamp(0.0, 1.0) * 16.0).round() * 5.0) as u32,
             H::TargetFps => g.target_fps = (30.0 + (v * 42.0).round() * 5.0) as u32,
             H::UpscalingSharpness => g.upscaling_sharpness = (v * 20.0).round() as u32 * 5,
             H::HdrPaperWhite => g.hdr_paper_white = crate::graphics::nits_at(v),
@@ -1861,7 +1923,7 @@ impl Item {
 
 /// Whether a setting is on the screen now: Upscaling only while TAA is, which does it, and the
 /// exclusive mode only where it applies.
-fn shown(item: Item, s: &Settings) -> bool {
+pub(crate) fn shown(item: Item, s: &Settings) -> bool {
     match item {
         Item::Horizon(H::Upscaling) => s.horizon.taa,
         Item::Vanilla(Opt::ExclusiveMode) => Window::of(s) == Window::Exclusive,

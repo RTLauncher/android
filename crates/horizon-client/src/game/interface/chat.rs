@@ -1613,6 +1613,34 @@ impl Game<'_> {
             screen.type_text(&m, &c, text);
         }
     }
+    /// The whole input from the on-screen keyboard's editor (Android, game/starexx/touch/text_mirror.rs).
+    pub(super) fn chat_set_text(&mut self, text: &str, cursor: usize, anchor: usize) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = chat_commands(&self.remote, &self.ui.registries);
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            screen.set_text(&m, &c, text, cursor, anchor);
+        }
+    }
+    /// The chat bar's Paste (touch/mod.rs): the clipboard's text at the cursor, as Ctrl+V.
+    pub(super) fn chat_paste(&mut self) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = chat_commands(&self.remote, &self.ui.registries);
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            let paste = horizon_client::clipboard::EditShortcut::Paste;
+            screen.shortcut(&m, &c, paste, &mut self.clipboard);
+        }
+        self.notify_chat_suggestion_completion();
+    }
+    /// The pointer where the chat lays its parts out: over the on-screen keyboard the chat is
+    /// drawn higher (`lift_over_keyboard`), so the point under a finger is that much lower in it.
+    fn chat_pointer(&self) -> (f32, f32) {
+        let scale = self.renderer.as_ref().map_or(1.0, |r| {
+            self.interface_batch([r.config.width, r.config.height])
+                .scale
+        });
+        let p = self.cursor.input();
+        (p.0, p.1 + self.chat_lift(scale))
+    }
     /// ChatScreen.handleChatInput: the message comes in normalized
     /// (`normalizeChatMessage`: trimmed, whitespace runs collapsed, cut to the
     /// 256 UTF-16 units the packet holds), into history, then as a command or
@@ -1667,7 +1695,7 @@ impl Game<'_> {
         }
     }
     pub(super) fn chat_scroll(&mut self, amount: f32) {
-        let cursor = self.cursor.input();
+        let cursor = self.chat_pointer();
         let mouse = (cursor.0.floor() as i32, cursor.1.floor() as i32);
         if let Some(screen) = self.ui.chat_screen.as_mut()
             && screen.scroll(mouse, amount as f64)
@@ -1697,7 +1725,7 @@ impl Game<'_> {
         }
     }
     pub(super) fn chat_click(&mut self) {
-        let cursor = self.cursor.input();
+        let cursor = self.chat_pointer();
         let height = self.renderer.as_ref().map_or(720.0, |r| {
             HudBatch::new(
                 [r.config.width, r.config.height],
@@ -2064,7 +2092,9 @@ impl Game<'_> {
         Some([x as f32, y as f32, w as f32, h as f32])
     }
     pub(super) fn draw_chat_screen(&mut self, batch: &mut HudBatch) {
-        let cursor = self.cursor.pixel();
+        let raw_cursor = self.cursor.pixel();
+        let lift = self.chat_lift(batch.scale);
+        let cursor = (raw_cursor.0, raw_cursor.1 + lift);
         // A change no key was pressed after (a click, a paste, the chat opening
         // on a draft) reaches mods by the next frame.
         self.ask_chat_suggestions();
@@ -2099,7 +2129,8 @@ impl Game<'_> {
         } else {
             self.settings.text_background(0.0) as i32
         };
-        let mouse = self.cursor.pixel_i32();
+        let raw_mouse = self.cursor.pixel_i32();
+        let mouse = (raw_mouse.0, (raw_mouse.1 as f32 + lift).floor() as i32);
         let blink = self
             .ui
             .chat_opened
@@ -2150,6 +2181,7 @@ impl Game<'_> {
             let lines = self.wrapped_rows(tag, 210);
             self.draw_tooltip_lines(batch, &lines, cursor.0, cursor.1);
         }
+        self.lift_over_keyboard(batch);
     }
     /// `GuiGraphicsExtractor.componentHoverEffect`: the hover of the text component under the
     /// cursor at `at`, as the chat, a book and a dialog draw it. `component_hover` is asked

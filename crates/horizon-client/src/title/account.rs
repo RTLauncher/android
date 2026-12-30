@@ -83,10 +83,6 @@ impl Screen {
                 tr("device_code"),
                 tr("waiting_browser")
             )),
-            State::SignedIn(account) if self.page == Page::Signing => {
-                Some(with("signed_in", &account.name))
-            }
-            State::OfflineProfile(name) if self.page == Page::Signing => Some(with("active", name)),
             State::Failed(e) if !self.dismiss_error => {
                 Some(if e.starts_with("starexx.account.") {
                     crate::lang::get(e)
@@ -232,15 +228,24 @@ impl Screen {
                     centered(atlas, batch, line, 60.0 + i as f32 * 10.0, u32::MAX);
                 }
             }
-            Page::Add => centered(atlas, batch, &tr("choose_type"), 50.0, u32::MAX),
+            Page::Add => {
+                if self.first_launch {
+                    let line = crate::text::Text::literal("Let's sign in to ")
+                        .append(crate::text::Text::literal("RTLauncher").bold());
+                    let tw = atlas.font.width_text(&line);
+                    batch.text_styled(atlas, &line, ((w - tw) / 2.0).floor(), 50.0, u32::MAX, true);
+                } else {
+                    centered(atlas, batch, "Choose an account type", 50.0, u32::MAX);
+                }
+            }
             Page::List => {
                 let list = accounts::profiles();
                 let message = if list.players().is_empty() {
                     tr("empty")
+                } else if list.player().is_some() {
+                    String::new()
                 } else {
-                    list.player()
-                        .map(|p| with("active", p.name()))
-                        .unwrap_or_else(|| tr("choose"))
+                    tr("choose")
                 };
                 centered(atlas, batch, &message, 34.0, rgba(170, 170, 170, 255));
             }
@@ -271,7 +276,7 @@ impl Screen {
             };
         }
         match self.page {
-            Page::Signing => vec![b(50.0, h - 28.0, 200.0, tr("done"), true, 69)],
+            Page::Signing => Vec::new(),
             Page::Add => {
                 let mut out = vec![
                     b(50.0, 80.0, 200.0, "Microsoft".into(), true, 60),
@@ -299,7 +304,14 @@ impl Screen {
                         valid,
                         71,
                     ),
-                    b(50.0, h - 28.0, 200.0, tr("back"), true, 70),
+                    b(
+                        if self.page == Page::Ely { 0.0 } else { 50.0 },
+                        h - 28.0,
+                        if self.page == Page::Ely { 300.0 } else { 200.0 },
+                        tr("back"),
+                        true,
+                        70,
+                    ),
                 ];
                 if self.page == Page::Ely {
                     out.push(b(
@@ -527,6 +539,19 @@ impl Screen {
         } else {
             false
         }
+    }
+    pub(super) fn auto_finish(&mut self) -> bool {
+        if self.page == Page::Signing
+            && matches!(
+                accounts::state(),
+                State::SignedIn(_) | State::OfflineProfile(_) | State::Offline
+            )
+        {
+            self.clear();
+            self.first_launch = false;
+            return true;
+        }
+        false
     }
     fn clear(&mut self) {
         self.show_password = false;

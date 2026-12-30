@@ -796,12 +796,49 @@ impl Settings {
     }
 
     pub fn load_home(game_home: &std::path::Path) -> Self {
+        let settings_path = crate::logging::settings_file(game_home);
+        if let Some(mut s) = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|doc| doc.get("touch").cloned())
+            .and_then(|val| serde_json::from_value::<Self>(val).ok())
+        {
+            s.sanitize();
+            if s.control_style == ControlStyle::Classic && s.custom_buttons.is_empty() {
+                s.custom_buttons = Self::default_classic_buttons();
+                for c in Control::ALL {
+                    s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
+                }
+            }
+            return s;
+        }
         let primary = Self::touch_config_file(game_home);
         if primary.is_file() {
-            Self::load_from(&primary)
+            let loaded = Self::load_from(&primary);
+            if loaded.save_home(game_home).is_ok() {
+                let _ = std::fs::remove_file(&primary);
+            }
+            loaded
         } else {
             Self::load_from(&crate::logging::home_of(game_home).join("horizon-touch.json"))
         }
+    }
+    pub fn save_home(&self, game_home: &std::path::Path) -> std::io::Result<()> {
+        let path = crate::logging::settings_file(game_home);
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut doc = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        doc["touch"] = serde_json::to_value(self)?;
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, serde_json::to_vec_pretty(&doc)?)?;
+        std::fs::rename(temp, path)
     }
     pub fn load() -> Self {
         let home = std::env::current_dir().unwrap_or_default();
@@ -1037,12 +1074,7 @@ impl Settings {
     }
     pub fn save(&self) -> std::io::Result<()> {
         let home = std::env::current_dir().unwrap_or_default();
-        if !self.is_default_preset() {
-            let _ = self.save_profile(&home, &self.preset_id);
-        } else {
-            Self::ensure_system_storage(&home, self.control_style);
-        }
-        self.save_to(&Self::touch_config_file(&home))
+        self.save_home(&home)
     }
     pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent()

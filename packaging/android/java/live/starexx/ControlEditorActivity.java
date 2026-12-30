@@ -74,7 +74,6 @@ public final class ControlEditorActivity extends Activity {
     private static final String PREFS_NAME = "app_prefs";
     private static final String PREF_ACTIVE_MAP = "active_controlmap";
     private static final int BG_BACKDROP = 0x99333333; // #333 at 60% opacity over Game screen
-    private static final String DEFAULT_JSON_URL = "https://raw.githubusercontent.com/RTLauncher/android/main/controls/default.json";
     private static final int PANEL_BG = 0xFF111111;    // solid #111, no transparency
     private static final int PANEL_BORDER = 0xFF2A2A2A;
     private static final int ACCENT = 0xFFF0323E;
@@ -115,6 +114,7 @@ public final class ControlEditorActivity extends Activity {
     private EditText activePyEdit;
     private boolean updatingCoords;
     private String activeName = "default";
+    private String lastSavedSnapshot = "";
     private boolean drawerOpen;
     private boolean contextDrawerOpen;
     private boolean pickingForStick;
@@ -229,6 +229,7 @@ public final class ControlEditorActivity extends Activity {
             activeName = "default";
         }
         loadControlMap(controlsFile(activeName), true);
+        lastSavedSnapshot = serializeSnapshot();
 
         root = new FrameLayout(this);
         root.setBackgroundColor(BG_BACKDROP);
@@ -510,9 +511,7 @@ public final class ControlEditorActivity extends Activity {
         }
     }
 
-    private boolean saveControlMap(String name) {
-        String clean = sanitizeFileName(name);
-        if (clean.isEmpty()) clean = "default";
+    private String serializeSnapshot() {
         try {
             JSONObject out = new JSONObject();
             JSONArray ba = new JSONArray();
@@ -567,11 +566,61 @@ public final class ControlEditorActivity extends Activity {
             }
             out.put("b", ba);
             out.put("j", ja);
+            return out.toString();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    private boolean hasUnsavedChanges() {
+        return !serializeSnapshot().equals(lastSavedSnapshot);
+    }
+
+    private void attemptExit() {
+        if (!hasUnsavedChanges()) {
+            finish();
+            return;
+        }
+        AlertDialog dialog = Md2Dialog.dark(this)
+                .setTitle("Unsaved changes")
+                .setMessage("You have unsaved changes. Save before exiting?")
+                .setPositiveButton("SAVE", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        if (saveControlMap(activeName)) finish();
+                    }
+                })
+                .setNeutralButton("DISCARD", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        finish();
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        Md2Dialog.showDark(this, dialog);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (drawerPanel != null && drawerPanel.getVisibility() == View.VISIBLE) {
+            closeSidebars();
+            return;
+        }
+        attemptExit();
+    }
+
+    private boolean saveControlMap(String name) {
+        String clean = sanitizeFileName(name);
+        if (clean.isEmpty()) clean = "default";
+        try {
+            String json = serializeSnapshot();
             File target = controlsFile(clean);
             FileOutputStream fos = new FileOutputStream(target);
-            fos.write(out.toString().getBytes(StandardCharsets.UTF_8));
+            fos.write(json.getBytes(StandardCharsets.UTF_8));
             fos.close();
             activeName = clean;
+            lastSavedSnapshot = json;
             writeActiveFile(clean + ".json");
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                     .edit()
@@ -694,18 +743,6 @@ public final class ControlEditorActivity extends Activity {
                             }
                         }
                     } catch (Throwable ignored) {
-                    }
-
-                    if (savedCount == 0) {
-                        byte[] data = downloadBytes(DEFAULT_JSON_URL, false);
-                        if (!isValidControlJson(data)) {
-                            return;
-                        }
-                        File target = new File(dir, "default.json");
-                        FileOutputStream fos = new FileOutputStream(target);
-                        fos.write(data);
-                        fos.close();
-                        preferred = "default.json";
                     }
 
                     File active = new File(dir, "active.txt");
@@ -940,7 +977,7 @@ public final class ControlEditorActivity extends Activity {
         addDrawerRow(list, "Exit", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                attemptExit();
             }
         });
         scroll.addView(list);

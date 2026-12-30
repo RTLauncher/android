@@ -427,11 +427,24 @@ impl Opt {
             Opt::DirectionalAudio => "options.directionalAudio",
             Opt::MusicToast => "options.musicToast",
             Opt::Page(page, row) => pages::slider_caption(page, row),
+            Opt::Horizon(h) => h.caption(),
+            Opt::Display(d) => d.name(),
         }
     }
     pub(crate) fn kind(self, s: &Settings) -> Kind {
         let unit = |v: f32, lo: f32, hi: f32| Kind::Slider(((v - lo) / (hi - lo)).clamp(0.0, 1.0));
         match self {
+            Opt::Horizon(h) => match crate::graphics_ui::Item::Horizon(h).slider(s) {
+                Some(v) => Kind::Slider(v),
+                None => Kind::Cycle,
+            },
+            Opt::Display(d) => {
+                if d.margin_preview().is_some() {
+                    unit(d.value(s) as f32, 0.0, d.max() as f32)
+                } else {
+                    Kind::Cycle
+                }
+            }
             Opt::TouchCircleSize => unit(s.touch.circle_size, 16.0, 64.0),
             Opt::TouchDynamicAreaX => unit(s.touch.dynamic_area_x, 0.0, 1.0),
             Opt::TouchDynamicAreaY => unit(s.touch.dynamic_area_y, 0.0, 1.0),
@@ -604,6 +617,8 @@ impl Opt {
             // 5% a step, so "100%" is one of them.
             Opt::PadVibrationStrength | Opt::PadImpulseStrength => Some(20),
             Opt::SprintWindow => Some(10),
+            Opt::Horizon(h) => h.slider_steps(),
+            Opt::Display(d) if d.margin_preview().is_some() => Some(d.max() as u32),
             _ => None,
         }
     }
@@ -652,6 +667,15 @@ impl Opt {
         let c = self.caption();
         match self {
             Opt::ChatDelay => chat_delay_label(s),
+            Opt::Horizon(h) => crate::graphics_ui::Item::Horizon(h)
+                .label(s, &crate::gfx::EffectiveOutput::NONE),
+            Opt::Display(d) => {
+                if d.margin_preview().is_some() {
+                    generic(c, Text::literal(format!("{}%", d.value(s))))
+                } else {
+                    generic(c, Text::literal(d.choice_name(d.value(s))))
+                }
+            }
             Opt::FovEffects
             | Opt::DarknessPulsing
             | Opt::DistortionEffects
@@ -924,6 +948,15 @@ impl Opt {
                 "options.narrator.notavailable"
             }),
             Opt::ChatDelay => chat_delay_label(s),
+            Opt::Horizon(h) => crate::graphics_ui::Item::Horizon(h)
+                .label(s, &crate::gfx::EffectiveOutput::NONE),
+            Opt::Display(d) => {
+                if d.margin_preview().is_some() {
+                    generic(c, Text::literal(format!("{}%", d.value(s))))
+                } else {
+                    generic(c, Text::literal(d.choice_name(d.value(s))))
+                }
+            }
             Opt::HideLightningFlashes => on_off(s.file.bool("hideLightningFlashes")),
             Opt::MonochromeLogo => on_off(s.file.bool("darkMojangStudiosBackground")),
             Opt::HideSplashTexts => on_off(s.file.bool("hideSplashTexts")),
@@ -1213,6 +1246,13 @@ impl Opt {
             Opt::PadVibrationStrength => s.controller.vibration_strength = step(0.0, 20.0) / 20.0,
             Opt::PadImpulseStrength => s.controller.impulse_strength = step(0.0, 20.0) / 20.0,
             Opt::SprintWindow => s.sprint_window = step(0.0, 10.0) as i32,
+            Opt::Horizon(h) => {
+                crate::graphics_ui::Item::Horizon(h)
+                    .set_slider(s, v, &crate::gfx::EffectiveOutput::NONE)
+            }
+            Opt::Display(d) if d.margin_preview().is_some() => {
+                d.set(s, (v.clamp(0.0, 1.0) * d.max() as f32).round() as i32)
+            }
             Opt::Page(page, row) => pages::slide(page, row, v),
             _ => {}
         }
@@ -1538,6 +1578,19 @@ impl Opt {
                 s.controller.keyboard = all[usize::from(next(i, 3))];
             }
             Opt::PadRadialMode | Opt::PadRadialStick => self.radial_step(s, back),
+            Opt::Horizon(h) => {
+                crate::graphics_ui::Item::Horizon(h).cycle(
+                    s,
+                    back,
+                    framebuffer,
+                    &crate::gfx::EffectiveOutput::NONE,
+                );
+            }
+            Opt::Display(d) if d.margin_preview().is_none() => {
+                let count = (d.max() + 1) as u8;
+                let n = next(d.value(s).clamp(0, d.max()) as u8, count);
+                d.set(s, i32::from(n));
+            }
             _ => {}
         }
         if self.affects_preset() {
@@ -1751,6 +1804,8 @@ pub fn binding_text(key: &str, modifiers: u32) -> Text {
 pub enum Page {
     Main,
     Video,
+    VideoDisplay,
+    VideoAdvanced,
     Sound,
     Controls,
     ControlsTouch,
@@ -1833,6 +1888,13 @@ pub(crate) enum Act {
     TouchCyclePreset,
     /// Reset touch button visibility.
     TouchResetVisibility,
+    ShaderShadowCache,
+    ShaderResolution,
+    ShaderFpsLimit,
+    ShaderPackProfile,
+    ShaderOpenFolder,
+    ShaderPackPick(String),
+    GfxHdrCalibrate,
     /// A native mod's key (mod, key) waits for a key; a button of its page.
     /// A key a native mod registered (mod, mapping) waits for a key, or is reset.
     ModKey(usize, usize),
@@ -2676,7 +2738,14 @@ impl OptionsUi {
         self.settings_search.focused
             && matches!(
                 self.page(),
-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+                Page::Video
+                    | Page::VideoDisplay
+                    | Page::VideoAdvanced
+                    | Page::Controls
+                    | Page::ControlsTouch
+                    | Page::ControlsOther
+                    | Page::KeyBinds
+                    | Page::ModBrowser
             )
     }
     pub fn page(&self) -> Page {
@@ -2926,7 +2995,14 @@ impl OptionsUi {
         self.can_change_value = false;
         if matches!(
             page,
-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+            Page::Video
+                | Page::VideoDisplay
+                | Page::VideoAdvanced
+                | Page::Controls
+                | Page::ControlsTouch
+                | Page::ControlsOther
+                | Page::KeyBinds
+                | Page::ModBrowser
         ) {
             self.settings_search.set_value("");
             self.settings_search.focused = false;
@@ -2983,7 +3059,10 @@ impl OptionsUi {
     /// Whether a video settings screen is open, Horizon's or vanilla's: the fullscreen mode
     /// waits for it to close, and Ctrl with the wheel steps the GUI scale.
     pub fn video_open(&self) -> bool {
-        self.page() == Page::Video || Self::graphics_page(self.page()).is_some()
+        matches!(
+            self.page(),
+            Page::Video | Page::VideoDisplay | Page::VideoAdvanced
+        ) || Self::graphics_page(self.page()).is_some()
     }
     /// Where the graphics screen opens for `page`, if it is one of its pages.
     fn graphics_page(page: Page) -> Option<crate::graphics_ui::Page> {
@@ -2998,8 +3077,10 @@ impl OptionsUi {
         match page {
             Page::Main => "options.title",
             Page::Video => "options.videoTitle",
+            Page::VideoDisplay => "Display",
+            Page::VideoAdvanced => "Advanced",
             Page::Sound => "options.sounds.title",
-            Page::Skin => "options.accountSettings.title",
+            Page::Skin => "options.skinCustomisation.title",
             Page::Online => "options.online.title",
             Page::Controls => "controls.title",
             Page::ControlsTouch => "Touch Controls",
@@ -3448,20 +3529,32 @@ impl OptionsUi {
                 flush(&mut rows, &mut section);
                 rows
             }
-            Page::Horizon => self.horizon_rows(s),
+            Page::Extras => self.extras_page_rows(s),
+            Page::Horizon => self.extras_page_rows(s),
             Page::Agent => {
-                let mut rows = vec![Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::AgentControl),
-                    Some(button(
+                let ai_toggle = button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    generic("AI", on_off(!s.extras.no_ai)),
+                    Act::Extra(crate::extras::Item::NoAi),
+                );
+                let agent_control = self.extra_button(s, crate::extras::Item::AgentControl);
+                let agent_control = if s.extras.no_ai {
+                    inactive(agent_control)
+                } else {
+                    agent_control
+                };
+                let mut rows = vec![Row::Buttons(ai_toggle, Some(agent_control))];
+                rows.push(Row::Buttons(
+                    button(
                         0.0,
                         0.0,
                         150.0,
                         tr("horizon.agent.copy_details"),
                         Act::CopyAgentDetails,
-                    )),
-                )];
-                rows.push(Row::Buttons(
-                    button(
+                    ),
+                    Some(button(
                         0.0,
                         0.0,
                         150.0,
@@ -3471,93 +3564,29 @@ impl OptionsUi {
                             "horizon.agent.record_session"
                         }),
                         Act::ToggleRecording,
-                    ),
-                    Some(button(
+                    )),
+                ));
+                rows.push(Row::Buttons(
+                    button(
                         0.0,
                         0.0,
                         150.0,
                         tr("horizon.agent.export_repro"),
                         Act::ExportRepro,
-                    )),
-                ));
-                rows.push(Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::ReproKeys),
-                    None,
+                    ),
+                    Some(self.extra_button(s, crate::extras::Item::ReproKeys)),
                 ));
                 rows.extend(self.agent_status.iter().cloned().map(Row::Note));
                 rows
             }
-            Page::Video => {
-                let mut rows = vec![Row::Buttons(
-                    button(
-                        0.0,
-                        0.0,
-                        150.0,
-                        Text::literal("Display..."),
-                        Act::Push(Page::Graphics),
-                    ),
-                    Some(button(
-                        0.0,
-                        0.0,
-                        150.0,
-                        Text::literal("Advanced..."),
-                        Act::Push(Page::GraphicsAdvanced),
-                    )),
-                )];
-                rows.push(Row::Header("options.video.display.header"));
-                if cfg!(target_os = "android") {
-                    rows.extend(pairs(&[
-                        Opt::MaxFps,
-                        Opt::Vsync,
-                        Opt::InactivityFps,
-                        Opt::GuiScale,
-                        Opt::Gamma,
-                        Opt::GraphicsBackend,
-                    ]));
-                } else {
-                    rows.push(Row::Big(Opt::ExclusiveMode));
-                    rows.extend(pairs(&[
-                        Opt::MaxFps,
-                        Opt::Vsync,
-                        Opt::InactivityFps,
-                        Opt::GuiScale,
-                        Opt::Fullscreen,
-                        Opt::ExclusiveFullscreen,
-                        Opt::Gamma,
-                        Opt::GraphicsBackend,
-                    ]));
-                }
-                rows.push(Row::Header("options.video.quality.header"));
-                rows.push(Row::Big(Opt::Preset));
-                rows.extend(pairs(&[
-                    Opt::BiomeBlend,
-                    Opt::RenderDistance,
-                    Opt::ChunkBuilder,
-                    Opt::SimulationDistance,
-                    Opt::SmoothLighting,
-                    Opt::Clouds,
-                    Opt::Particles,
-                    Opt::Mipmaps,
-                    Opt::EntityShadows,
-                    Opt::EntityDistance,
-                    Opt::MenuBlur,
-                    Opt::CloudRange,
-                    Opt::CutoutLeaves,
-                    Opt::ImprovedTransparency,
-                    Opt::TextureFiltering,
-                    Opt::MaxAnisotropy,
-                    Opt::WeatherRadius,
-                ]));
-                rows.push(Row::Header("options.video.preferences.header"));
-                rows.extend(pairs(&[
-                    Opt::Autosave,
-                    Opt::Vignette,
-                    Opt::AttackIndicator,
-                    Opt::ChunkFade,
-                    Opt::BetterGrass,
-                ]));
-                self.filter_option_rows(rows)
+            Page::Video => self.filter_option_rows(self.video_rows_group(s, 0)),
+            Page::VideoDisplay | Page::Graphics | Page::GraphicsHdr => {
+                self.filter_option_rows(self.video_rows_group(s, 1))
             }
+            Page::VideoAdvanced | Page::GraphicsAdvanced => {
+                self.filter_option_rows(self.video_rows_group(s, 2))
+            }
+            Page::ShaderPacks => self.shader_packs_rows(s),
             Page::Sound => {
                 // SoundOptionsScreen, without Audio Device: Horizon opens the
                 // output device itself and cannot switch it.
@@ -3616,8 +3645,6 @@ impl OptionsUi {
             Page::Skin => {
                 // SkinCustomizationScreen: the seven layers, then Main Hand.
                 let mut opts: Vec<Opt> = (0..MODEL_PART_KEYS.len()).map(Opt::ModelPart).collect();
-                // Horizon's own: the outer layer as real pixels, not one box.
-                opts.push(Opt::SkinLayers3d);
                 opts.push(Opt::MainHand);
                 pairs(&opts)
             }
@@ -3697,13 +3724,15 @@ impl OptionsUi {
                         option_widget(s, Opt::TouchGameAnimations, 0.0, 0.0, 150.0),
                         Some(option_widget(s, Opt::ShowModsButton, 0.0, 0.0, 150.0)),
                     ));
+                }
+                if horizon_extras() {
                     rows.push(Row::Buttons(
                         button(
                             0.0,
                             0.0,
-                            150.0,
-                            Text::literal("Other Controls..."),
-                            Act::Push(Page::ControlsOther),
+                            310.0,
+                            Text::literal("Extra Settings"),
+                            Act::Push(Page::Extras),
                         ),
                         None,
                     ));
@@ -3831,7 +3860,19 @@ impl OptionsUi {
                         Act::Push(Page::Controls),
                     )),
                 )];
-                rows.extend(pairs(&ACCESSIBILITY_OPTIONS[1..]));
+                rows.extend(pairs(&ACCESSIBILITY_OPTIONS[1..ACCESSIBILITY_OPTIONS.len() - 1]));
+                rows.push(Row::Buttons(
+                    option_widget(s, Opt::HighContrastBlockOutlines, 0.0, 0.0, 150.0),
+                    horizon_extras().then(|| {
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            tr("horizon.pages.open.agent"),
+                            Act::Push(Page::Agent),
+                        )
+                    }),
+                ));
                 rows
             }
             Page::Font => pairs(&[Opt::ForceUnicode, Opt::JapaneseGlyphs]),
@@ -3840,6 +3881,313 @@ impl OptionsUi {
             Page::NativeMod(i) => self.native_rows(s, i),
             _ => Vec::new(),
         }
+    }
+    /// Vanilla Video Settings pages (`0` = main Video, `1` = Display..., `2` = Advanced...).
+    fn video_rows_group(&self, s: &Settings, mode: u8) -> Vec<Row> {
+        use crate::android_display::DisplayOption as D;
+        use crate::graphics_ui::{H, Item, Page as GPage};
+        let mut rows = Vec::new();
+        if mode == 0 {
+            rows.push(Row::Buttons(
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Display..."),
+                    Act::Push(Page::VideoDisplay),
+                ),
+                Some(button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Advanced..."),
+                    Act::Push(Page::VideoAdvanced),
+                )),
+            ));
+            rows.push(Row::Header("options.video.display.header"));
+            if cfg!(target_os = "android") {
+                rows.extend(pairs(&[
+                    Opt::MaxFps,
+                    Opt::Vsync,
+                    Opt::InactivityFps,
+                    Opt::GuiScale,
+                    Opt::Gamma,
+                    Opt::GraphicsBackend,
+                ]));
+            } else {
+                rows.push(Row::Big(Opt::ExclusiveMode));
+                rows.extend(pairs(&[
+                    Opt::MaxFps,
+                    Opt::Vsync,
+                    Opt::InactivityFps,
+                    Opt::GuiScale,
+                    Opt::Fullscreen,
+                    Opt::ExclusiveFullscreen,
+                    Opt::Gamma,
+                    Opt::GraphicsBackend,
+                ]));
+            }
+            rows.push(Row::Header("options.video.quality.header"));
+            rows.push(Row::Big(Opt::Preset));
+            rows.extend(pairs(&[
+                Opt::BiomeBlend,
+                Opt::RenderDistance,
+                Opt::ChunkBuilder,
+                Opt::SimulationDistance,
+                Opt::SmoothLighting,
+                Opt::Clouds,
+                Opt::Particles,
+                Opt::Mipmaps,
+                Opt::EntityShadows,
+                Opt::EntityDistance,
+                Opt::MenuBlur,
+                Opt::CloudRange,
+                Opt::CutoutLeaves,
+                Opt::ImprovedTransparency,
+                Opt::TextureFiltering,
+                Opt::MaxAnisotropy,
+            ]));
+            rows.push(Row::Buttons(
+                option_widget(s, Opt::WeatherRadius, 0.0, 0.0, 150.0),
+                Some(button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Shaders..."),
+                    Act::Push(Page::ShaderPacks),
+                )),
+            ));
+            rows.push(Row::Header("options.video.preferences.header"));
+            rows.extend(pairs(&[
+                Opt::Autosave,
+                Opt::Vignette,
+                Opt::AttackIndicator,
+                Opt::ChunkFade,
+            ]));
+            return rows;
+        }
+        if mode == 1 {
+            // Display: cutout/orientation/rotation/aspect, Resolution Scale (20-100%) + Fullbright,
+            // and all safe-zone sliders under a single Safe Zone heading.
+            rows.extend(pairs(&[
+                Opt::Display(D::Cutout),
+                Opt::Display(D::Orientation),
+                Opt::Display(D::Rotation),
+                Opt::Display(D::Aspect),
+            ]));
+            let mut fullbright = self.extra_button(s, crate::extras::Item::Fullbright);
+            fullbright.w = 150.0;
+            rows.push(Row::Buttons(
+                option_widget(s, Opt::Horizon(H::ResolutionScale), 0.0, 0.0, 150.0),
+                Some(fullbright),
+            ));
+            rows.push(Row::Heading("Safe Zone".to_owned()));
+            rows.extend(pairs(&[
+                Opt::Display(D::SafeHorizontal),
+                Opt::Display(D::SafeVertical),
+                Opt::Display(D::ButtonsHorizontal),
+                Opt::Display(D::ButtonsVertical),
+                Opt::Display(D::InterfaceHorizontal),
+                Opt::Display(D::InterfaceVertical),
+            ]));
+            return rows;
+        }
+        for (gfx_page, groups) in crate::graphics_ui::rows() {
+            if !matches!(gfx_page, GPage::Performance | GPage::Advanced) {
+                continue;
+            }
+            for (group_name, group_rows) in groups {
+                let mut group_widgets = Vec::new();
+                let mut group_out = Vec::new();
+                for setting in group_rows {
+                    let item = setting.item;
+                    if !crate::graphics_ui::shown(item, s) {
+                        continue;
+                    }
+                    match item {
+                        Item::Vanilla(o) => {
+                            if cfg!(target_os = "android")
+                                && matches!(
+                                    o,
+                                    Opt::Fullscreen | Opt::ExclusiveFullscreen | Opt::ExclusiveMode
+                                )
+                            {
+                                continue;
+                            }
+                            group_widgets.push(option_widget(s, o, 0.0, 0.0, 150.0));
+                        }
+                        Item::Horizon(H::ShaderPacks) => {
+                            group_widgets.push(button(
+                                0.0,
+                                0.0,
+                                150.0,
+                                Text::literal(lang::get("Shaders...")),
+                                Act::Push(Page::ShaderPacks),
+                            ));
+                        }
+                        Item::Horizon(H::HdrCalibrate) => {
+                            let mut b = button(
+                                0.0,
+                                0.0,
+                                150.0,
+                                item.label(s, &self.output),
+                                Act::GfxHdrCalibrate,
+                            );
+                            if item.blocked(s, &self.output).is_some() {
+                                b = inactive(b);
+                            }
+                            group_widgets.push(b);
+                        }
+                        Item::Horizon(h) => {
+                            group_widgets.push(option_widget(s, Opt::Horizon(h), 0.0, 0.0, 150.0));
+                        }
+                        Item::Extra(e) => {
+                            let mut w = self.extra_button(s, e);
+                            w.w = 150.0;
+                            if item.blocked(s, &self.output).is_some()
+                                || e.parent()
+                                    .is_some_and(|p| p.switch(&s.extras) == Some(false))
+                            {
+                                w = inactive(w);
+                            }
+                            group_widgets.push(w);
+                        }
+                        Item::Benchmark(_) => {}
+                    }
+                }
+                flush_buttons(&mut group_out, &mut group_widgets);
+                if !group_out.is_empty() {
+                    if !group_name.is_empty() && !group_name.eq_ignore_ascii_case(gfx_page.name()) {
+                        rows.push(Row::Heading(lang::get(group_name)));
+                    }
+                    rows.extend(group_out);
+                }
+            }
+        }
+        rows
+    }
+    /// Vanilla-style Shader Packs screen (no search textarea).
+    fn shader_packs_rows(&self, s: &Settings) -> Vec<Row> {
+        use crate::shader_pack_list::Kind;
+        let mut rows = Vec::new();
+        let mut built_in = Vec::new();
+        built_in.push(button(
+            0.0,
+            0.0,
+            150.0,
+            generic("Shadow Cache", on_off(s.horizon.shadow_cache)),
+            Act::ShaderShadowCache,
+        ));
+        let picked = s
+            .shader_packs
+            .iter()
+            .find(|p| p.key == s.horizon.shader_pack);
+        if !s.horizon.shader_pack.is_empty() {
+            built_in.push(button(
+                0.0,
+                0.0,
+                150.0,
+                generic(
+                    "Resolution",
+                    Text::literal(format!("{}%", s.horizon.resolution_scale)),
+                ),
+                Act::ShaderResolution,
+            ));
+            let fps_val = if s.max_fps >= 260 {
+                lang::get("Off")
+            } else {
+                s.max_fps.to_string()
+            };
+            built_in.push(button(
+                0.0,
+                0.0,
+                150.0,
+                generic("FPS Limit", Text::literal(fps_val)),
+                Act::ShaderFpsLimit,
+            ));
+            let has_options = match picked {
+                Some(p) if p.kind == Kind::Horizon => !p.options.is_empty(),
+                Some(_) => true,
+                None => false,
+            };
+            if has_options {
+                built_in.push(button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal(lang::get("Shader Options...")),
+                    Act::Push(Page::ShaderOptions),
+                ));
+            }
+        }
+        flush_buttons(&mut rows, &mut built_in);
+        let mut packs = Vec::new();
+        let off_label = if s.horizon.shader_pack.is_empty() {
+            Text::literal("Off").with_color(0x55_FF_55)
+        } else {
+            Text::literal("Off")
+        };
+        packs.push(button(
+            0.0,
+            0.0,
+            150.0,
+            off_label,
+            Act::ShaderPackPick(String::new()),
+        ));
+        for entry in &s.shader_packs {
+            let active = entry.key == s.horizon.shader_pack;
+            let name = Text::literal(entry.title.clone());
+            packs.push(button(
+                0.0,
+                0.0,
+                150.0,
+                if active {
+                    name.with_color(0x55_FF_55)
+                } else {
+                    name
+                },
+                Act::ShaderPackPick(entry.key.clone()),
+            ));
+        }
+        flush_buttons(&mut rows, &mut packs);
+        rows
+    }
+    /// Extra Settings in vanilla options style (excludes options placed elsewhere).
+    fn extras_page_rows(&self, s: &Settings) -> Vec<Row> {
+        let mut rows: Vec<Row> = Vec::new();
+        for entry in crate::extras::rows() {
+            match entry {
+                Err(header) => {
+                    if matches!(rows.last(), Some(Row::Header(_))) {
+                        rows.pop();
+                    }
+                    rows.push(Row::Header(header));
+                }
+                Ok(item) => {
+                    if matches!(
+                        item,
+                        crate::extras::Item::DynamicLights
+                            | crate::extras::Item::Fullbright
+                            | crate::extras::Item::HideBlockParticles
+                            | crate::extras::Item::NoAi
+                    ) {
+                        continue;
+                    }
+                    let mut widget = self.extra_button(s, item);
+                    widget.w = 310.0;
+                    if let Some(parent) = item.parent()
+                        && parent.switch(&s.extras) == Some(false)
+                    {
+                        widget = inactive(widget);
+                    }
+                    rows.push(Row::Buttons(widget, None));
+                }
+            }
+        }
+        if matches!(rows.last(), Some(Row::Header(_))) {
+            rows.pop();
+        }
+        rows
     }
     /// `OptionsList.addHeader` (and `KeyBindsList.CategoryEntry`): a section
     /// heading of a list (`Row::Header`, `Row::Heading`), at `y` — a
@@ -4137,7 +4485,14 @@ impl OptionsUi {
         if !drag
             && matches!(
                 self.page(),
-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+                Page::Video
+                    | Page::VideoDisplay
+                    | Page::VideoAdvanced
+                    | Page::Controls
+                    | Page::ControlsTouch
+                    | Page::ControlsOther
+                    | Page::KeyBinds
+                    | Page::ModBrowser
             )
         {
             let search = &mut self.settings_search;
@@ -4381,6 +4736,41 @@ impl OptionsUi {
                             }
                         }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
+                        Act::ShaderShadowCache => {
+                            s.horizon.shadow_cache = !s.horizon.shadow_cache;
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderResolution => {
+                            let steps: [u32; 7] = [20, 35, 50, 65, 75, 85, 100];
+                            let i = steps
+                                .iter()
+                                .position(|&v| v == s.horizon.resolution_scale)
+                                .unwrap_or(steps.len() - 1);
+                            s.horizon.resolution_scale = steps[(i + 1) % steps.len()];
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderFpsLimit => {
+                            let steps: [u32; 6] = [30, 60, 90, 120, 144, 260];
+                            let i = steps
+                                .iter()
+                                .position(|&v| v >= s.max_fps)
+                                .unwrap_or(steps.len() - 1);
+                            s.max_fps = steps[(i + 1) % steps.len()];
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderPackProfile => {}
+                        Act::ShaderOpenFolder => events.push(Event::OpenShaderPackFolder),
+                        Act::ShaderPackPick(key) => {
+                            s.horizon.shader_pack = key.clone();
+                            s.shader_options = None;
+                            events.push(Event::ShaderPack);
+                            if !key.is_empty() {
+                                events.push(Event::OpenShaderOptions);
+                            }
+                        }
+                        Act::GfxHdrCalibrate => {
+                            self.push(Page::HdrCalibration);
+                        }
                         Act::Credits => events.push(Event::Credits),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::ToggleRecording => events.push(Event::ToggleRecording),
@@ -5541,6 +5931,41 @@ impl OptionsUi {
                             }
                         }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
+                        Act::ShaderShadowCache => {
+                            s.horizon.shadow_cache = !s.horizon.shadow_cache;
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderResolution => {
+                            let steps: [u32; 7] = [20, 35, 50, 65, 75, 85, 100];
+                            let i = steps
+                                .iter()
+                                .position(|&v| v == s.horizon.resolution_scale)
+                                .unwrap_or(steps.len() - 1);
+                            s.horizon.resolution_scale = steps[(i + 1) % steps.len()];
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderFpsLimit => {
+                            let steps: [u32; 6] = [30, 60, 90, 120, 144, 260];
+                            let i = steps
+                                .iter()
+                                .position(|&v| v >= s.max_fps)
+                                .unwrap_or(steps.len() - 1);
+                            s.max_fps = steps[(i + 1) % steps.len()];
+                            events.push(Event::Changed);
+                        }
+                        Act::ShaderPackProfile => {}
+                        Act::ShaderOpenFolder => events.push(Event::OpenShaderPackFolder),
+                        Act::ShaderPackPick(key) => {
+                            s.horizon.shader_pack = key.clone();
+                            s.shader_options = None;
+                            events.push(Event::ShaderPack);
+                            if !key.is_empty() {
+                                events.push(Event::OpenShaderOptions);
+                            }
+                        }
+                        Act::GfxHdrCalibrate => {
+                            self.push(Page::HdrCalibration);
+                        }
                         Act::Credits => events.push(Event::Credits),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::ToggleRecording => events.push(Event::ToggleRecording),

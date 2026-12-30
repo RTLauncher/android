@@ -319,19 +319,18 @@ impl Game<'_> {
         }
         let tc = &self.mobile.controls;
         let in_menu = self.pad_in_menu();
-        if !self.ui.hide_gui {
-            let insets = self.button_safe_insets(b);
-            let area = hud_room::HudArea::begin(b, insets);
-            note_hub_layout(
-                "draw",
-                b.scale,
-                insets,
-                b.width,
-                self.mobile.ui.utility_offset_y,
-            );
-            self.mobile.ui.draw(b, &self.gui.atlas, in_menu);
-            area.finish(b);
-        }
+        // Quick Keys and its buttons stay visible and usable even when GUI is hidden.
+        let insets = self.button_safe_insets(b);
+        let area = hud_room::HudArea::begin(b, insets);
+        note_hub_layout(
+            "draw",
+            b.scale,
+            insets,
+            b.width,
+            self.mobile.ui.utility_offset_y,
+        );
+        self.mobile.ui.draw(b, &self.gui.atlas, in_menu);
+        area.finish(b);
         self.mobile.ui.draw_keyboard(b, &self.gui.atlas);
         if self.mobile.ui.virtual_mouse {
             let [x, y] = self.interface_origin();
@@ -762,39 +761,44 @@ impl Game<'_> {
                 }
             })
     }
+    /// Shared toggle for both the Controls overlay `GUI` button (`SPECIAL_GUI`)
+    /// and the built-in Quick Keys `GUI` button (`Action::ToggleGui`).
+    /// Does not hide Quick Keys or its buttons.
+    fn toggle_gui_visibility(&mut self) {
+        self.ui.hide_gui = !self.ui.hide_gui;
+    }
+
+    /// Shared toggle for both the Controls overlay `MOUSE` button (`SPECIAL_MOUSE`)
+    /// and the built-in Quick Keys `Mouse` button (`Action::VirtualMouse`).
+    fn toggle_virtual_mouse(&mut self) {
+        if matches!(self.screen, Screen::Inventory | Screen::Creative) {
+            self.inv_clicks = Default::default();
+            self.inv_drag = None;
+            self.creative_screen.release();
+            self.loom_release();
+        }
+        self.mobile.ui.release_all_mouse();
+        self.mobile.ui.cancel();
+        let enable = !self.mobile.ui.virtual_mouse;
+        self.mobile.controls.settings.virtual_mouse_enabled = enable;
+        self.mobile.controls.settings.virtual_mouse_hidden = !enable;
+        self.mobile.ui.virtual_mouse = enable;
+        self.mobile.ui.menu_direct_pointer = !enable;
+        self.mobile.ui.classic_in_game_mouse = enable && matches!(self.screen, Screen::Playing);
+        self.settings.touch = self.mobile.controls.settings.clone();
+        let _ = self.mobile.controls.settings.save();
+        self.android_sync_pointer();
+        self.android_touch_haptic(14);
+    }
+
     pub(super) fn dispatch_new_control_events(&mut self, events: Vec<touch_hud::ControlEvent>) {
         for ev in events {
             match ev {
                 touch_hud::ControlEvent::Key(tok, down) => {
                     self.android_custom_token_edge(&tok, down);
                 }
-                touch_hud::ControlEvent::ToggleMouse => {
-                    if matches!(self.screen, Screen::Inventory | Screen::Creative) {
-                        self.inv_clicks = Default::default();
-                        self.inv_drag = None;
-                        self.creative_screen.release();
-                        self.loom_release();
-                    }
-                    self.mobile.ui.cancel();
-                    if matches!(self.screen, Screen::Playing) {
-                        self.mobile.controls.settings.virtual_mouse_enabled =
-                            !self.mobile.controls.settings.virtual_mouse_enabled;
-                        self.mobile.ui.virtual_mouse =
-                            self.mobile.controls.settings.virtual_mouse_enabled;
-                        self.settings.touch = self.mobile.controls.settings.clone();
-                        let _ = self.mobile.controls.settings.save();
-                    } else {
-                        self.mobile.ui.menu_direct_pointer = !self.mobile.ui.menu_direct_pointer;
-                        self.mobile.controls.settings.virtual_mouse_hidden =
-                            self.mobile.ui.menu_direct_pointer;
-                        self.settings.touch = self.mobile.controls.settings.clone();
-                        let _ = self.mobile.controls.settings.save();
-                        self.android_sync_pointer();
-                    }
-                }
-                touch_hud::ControlEvent::ToggleGui => {
-                    self.ui.hide_gui = !self.ui.hide_gui;
-                }
+                touch_hud::ControlEvent::ToggleMouse => self.toggle_virtual_mouse(),
+                touch_hud::ControlEvent::ToggleGui => self.toggle_gui_visibility(),
                 touch_hud::ControlEvent::ToggleKeyboard => {
                     if mobile_platform::active() {
                         mobile_platform::hide();
@@ -1428,37 +1432,12 @@ impl Game<'_> {
                         }
                     }
                     Action::VirtualMouse => {
-                        if matches!(self.screen, Screen::Inventory | Screen::Creative) {
-                            // Cancel a prior drag without clicking/dropping at
-                            // the toggle button, which is outside the inventory.
-                            self.inv_clicks = Default::default();
-                            self.inv_drag = None;
-                            self.creative_screen.release();
-                            self.loom_release();
-                        }
                         for right in self.mobile.ui.release_all_mouse() {
                             self.android_menu_mouse(events, id, right, false)?;
                         }
-                        self.mobile.ui.cancel();
-                        if matches!(self.screen, Screen::Playing) {
-                            self.mobile.controls.settings.virtual_mouse_enabled =
-                                !self.mobile.controls.settings.virtual_mouse_enabled;
-                            self.mobile.ui.virtual_mouse =
-                                self.mobile.controls.settings.virtual_mouse_enabled;
-                            self.settings.touch = self.mobile.controls.settings.clone();
-                            let _ = self.mobile.controls.settings.save();
-                        } else {
-                            self.mobile.ui.menu_direct_pointer = !self.mobile.ui.menu_direct_pointer;
-                            self.mobile.controls.settings.virtual_mouse_hidden =
-                                self.mobile.ui.menu_direct_pointer;
-                            self.settings.touch = self.mobile.controls.settings.clone();
-                            self.mobile.controls.settings.save()?;
-                            self.android_sync_pointer();
-                        }
+                        self.toggle_virtual_mouse();
                     }
-                    Action::ToggleGui => {
-                        self.ui.hide_gui = !self.ui.hide_gui;
-                    }
+                    Action::ToggleGui => self.toggle_gui_visibility(),
                     Action::More => self.mobile.ui.expanded = !self.mobile.ui.expanded,
                     Action::Keyboard => {
                         if mobile_platform::active() {

@@ -1671,7 +1671,7 @@ impl Game<'_> {
                 let page = match words.get(1).copied().unwrap_or("main") {
                     "main" => Page::Main,
                     // What Video Settings... opens; vanilla's own layout, which no menu opens.
-                    "video" => Page::Graphics,
+                    "video" => Page::Video,
                     "video-vanilla" => Page::Video,
                     "sound" => Page::Sound,
                     "controls" => Page::Controls,
@@ -1687,9 +1687,9 @@ impl Game<'_> {
                     "packs" => Page::Packs,
                     "mods" => Page::Mods,
                     "shader-packs" => Page::ShaderPacks,
-                    "graphics" => Page::Graphics,
-                    "graphics-advanced" => Page::GraphicsAdvanced,
-                    "graphics-hdr" => Page::GraphicsHdr,
+                    "graphics" => Page::Video,
+                    "graphics-advanced" => Page::VideoAdvanced,
+                    "graphics-hdr" => Page::VideoDisplay,
                     "extras" => Page::Extras,
                     "pvp" => Page::Pvp,
                     "credits" => Page::Credits,

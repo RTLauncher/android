@@ -101,7 +101,16 @@ impl OptionsUi {
         let cx = (w / 2.0).floor();
         if matches!(
             page,
-            Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::KeyBinds | Page::ModBrowser
+            Page::Video
+                | Page::VideoDisplay
+                | Page::VideoAdvanced
+                | Page::Controls
+                | Page::ControlsTouch
+                | Page::ControlsOther
+                | Page::KeyBinds
+                | Page::ModBrowser
+                | Page::Controller
+                | Page::PadBinds
         ) {
             self.settings_search.x = cx - 100.0;
             self.settings_search.y = 17.0;
@@ -124,19 +133,9 @@ impl OptionsUi {
                     list: false,
                     row: 0,
                 });
-                out.push(option_widget(s, Opt::Fov, cx - 154.0, 29.0, 150.0));
-                out.push(button(
-                    cx + 4.0,
-                    29.0,
-                    150.0,
-                    tr("options.online"),
-                    Act::Push(Page::Online),
-                ));
-                let entries = [
-                    ("options.accountSettings", Some(Page::Skin)),
+                let base: [(&str, Option<Page>); 8] = [
+                    ("options.skinCustomisation", Some(Page::Skin)),
                     ("options.sounds", Some(Page::Sound)),
-                    // Video Settings... opens Horizon's graphics screen, which holds every
-                    // video option, as Sodium's replaces vanilla's.
                     ("options.video", Some(Page::Video)),
                     ("options.controls", Some(Page::Controls)),
                     (
@@ -149,36 +148,64 @@ impl OptionsUi {
                         (!self.split_guest).then_some(Page::Packs),
                     ),
                     ("options.accessibility", Some(Page::Accessibility)),
-                    // Vanilla's Telemetry Data and Credits slots: Horizon's
-                    // settings and its mods, as a mod adds its button here.
-                    // Credits & Attribution (WinScreen's credits) follows them.
-                    ("horizon.pages.open.horizon_settings", Some(Page::Horizon)),
-                    ("horizon.pages.open.mods", Some(Page::Mods)),
-                    ("options.credits_and_attribution", Some(Page::Credits)),
                 ];
-                // horizon-extras: without it, vanilla's last row instead of Horizon Settings and
-                // Mods: Telemetry Data (greyed: nothing is sent) and Credits & Attribution.
-                let plain;
-                let entries: &[_] = if horizon_extras() {
-                    &entries
+                let mut buttons: Vec<Widget> = base
+                    .into_iter()
+                    .map(|(key, page)| {
+                        let b = button(0.0, 0.0, 150.0, tr(key), page.map_or(Act::None, Act::Push));
+                        if page.is_none() { inactive(b) } else { b }
+                    })
+                    .collect();
+                let credits = button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    tr("options.credits_and_attribution"),
+                    Act::Push(Page::Credits),
+                );
+                if horizon_extras() {
+                    buttons.push(inactive(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        tr("options.telemetry"),
+                        Act::None,
+                    )));
+                    buttons.push(credits);
                 } else {
-                    plain = [
-                        &entries[..entries.len() - 3],
-                        &[
-                            ("options.telemetry", None),
-                            ("options.credits_and_attribution", Some(Page::Credits)),
-                        ],
-                    ]
-                    .concat();
-                    &plain
+                    buttons.push(inactive(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        tr("options.telemetry"),
+                        Act::None,
+                    )));
+                    buttons.push(credits);
+                }
+                let rows = buttons.len().div_ceil(2) as f32;
+                let step = if rows <= 5.0 {
+                    24.0
+                } else {
+                    ((h - 90.0) / rows).floor().clamp(20.0, 24.0)
                 };
-                let rows = entries.len().div_ceil(2) as f32;
-                let gy = (61.0 + 30.0f32).min(h - 33.0 - rows * 24.0);
-                for (i, (key, page)) in entries.iter().enumerate() {
-                    let x = cx - 158.0 + 4.0 + (i % 2) as f32 * 158.0;
-                    let y = gy + (i / 2) as f32 * 24.0;
-                    let b = button(x, y, 150.0, tr(key), page.map_or(Act::None, Act::Push));
-                    out.push(if page.is_some() { b } else { inactive(b) });
+                // Top-aligned like original Minecraft OptionsScreen: FOV/Online under the title,
+                // button grid immediately below the header separator.
+                let top_y = 33.0;
+                out.push(option_widget(s, Opt::Fov, cx - 154.0, top_y, 150.0));
+                out.push(button(
+                    cx + 4.0,
+                    top_y,
+                    150.0,
+                    tr("options.online"),
+                    Act::Push(Page::Online),
+                ));
+                let gy = (61.0 + 8.0f32)
+                    .min(h - 33.0 - rows * step)
+                    .max(top_y + 24.0);
+                for (i, mut b) in buttons.into_iter().enumerate() {
+                    b.x = cx - 158.0 + 4.0 + (i % 2) as f32 * 158.0;
+                    b.y = gy + (i / 2) as f32 * step;
+                    out.push(b);
                 }
                 out.push(done(h - 27.0));
                 top = 0.0;
@@ -563,12 +590,30 @@ impl OptionsUi {
             // Drawn by `pack_screen` and `mods_screen`.
             Page::Packs | Page::Mods => {}
             _ => {
-                if matches!(page, Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::ModBrowser) {
+                if matches!(
+                    page,
+                    Page::Video
+                        | Page::VideoDisplay
+                        | Page::VideoAdvanced
+                        | Page::Controls
+                        | Page::ControlsTouch
+                        | Page::ControlsOther
+                        | Page::ModBrowser
+                ) {
                     top = 38.0;
                 }
                 out.push(Widget {
                     x: 0.0,
-                    y: if matches!(page, Page::Video | Page::Controls | Page::ControlsTouch | Page::ControlsOther | Page::ModBrowser) {
+                    y: if matches!(
+                        page,
+                        Page::Video
+                            | Page::VideoDisplay
+                            | Page::VideoAdvanced
+                            | Page::Controls
+                            | Page::ControlsTouch
+                            | Page::ControlsOther
+                            | Page::ModBrowser
+                    ) {
                         4.0
                     } else {
                         12.0
@@ -718,6 +763,7 @@ impl OptionsUi {
                     Page::Accessibility => {
                         Some(("options.accessibility.link", Act::AccessibilityHelp))
                     }
+                    Page::ShaderPacks => Some(("pack.openFolder", Act::ShaderOpenFolder)),
                     _ => None,
                 };
                 if let Some((label, act)) = folder {

@@ -1166,6 +1166,10 @@ pub enum Opt {
     TextureFiltering,
     /// `Options.maxAnisotropyBit`.
     MaxAnisotropy,
+    /// Horizon Video Settings items hosted directly inside standard Video Settings.
+    Horizon(crate::graphics_ui::H),
+    /// Android display & safe zone settings hosted inside standard Video Settings.
+    Display(crate::android_display::DisplayOption),
 }
 
 impl Settings {

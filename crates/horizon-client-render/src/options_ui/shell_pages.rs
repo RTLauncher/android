@@ -17,34 +17,20 @@ impl OptionsUi {
     /// through them, so no input path can miss one.
     pub(super) fn shell(&self) -> Option<&dyn shell::Hosted> {
         match self.page() {
-            Page::Extras => Some(&self.extras),
-            Page::Added(_) => Some(&self.added),
-            page if Self::graphics_page(page).is_some() => Some(&self.graphics),
+            Page::ShaderOptions => Some(&self.shader),
+            Page::PackOptions => Some(&self.pack_options),
             Page::ControllerRadial => Some(&self.radial),
             Page::ControllerRadialPick => Some(&self.radial_pick),
-            page if Self::controller_page(page).is_some() => Some(&self.controller),
-            page if Self::shader_page(page).is_some() => Some(&self.shader),
-            Page::PackOptions => Some(&self.pack_options),
             _ => None,
         }
     }
     pub(super) fn shell_mut(&mut self) -> Option<&mut dyn shell::Hosted> {
-        self.graphics.screen.output = self.output;
         self.shader.screen.rays = self.output.rays;
-        self.extras.screen.glyphs = self.pad_glyphs;
-        self.added.screen.glyphs = self.pad_glyphs;
         match self.page() {
-            Page::Extras => Some(&mut self.extras),
-            Page::Added(i) => {
-                self.added.screen.page = i;
-                Some(&mut self.added)
-            }
-            page if Self::graphics_page(page).is_some() => Some(&mut self.graphics),
+            Page::ShaderOptions => Some(&mut self.shader),
+            Page::PackOptions => Some(&mut self.pack_options),
             Page::ControllerRadial => Some(&mut self.radial),
             Page::ControllerRadialPick => Some(&mut self.radial_pick),
-            page if Self::controller_page(page).is_some() => Some(&mut self.controller),
-            page if Self::shader_page(page).is_some() => Some(&mut self.shader),
-            Page::PackOptions => Some(&mut self.pack_options),
             _ => None,
         }
     }
