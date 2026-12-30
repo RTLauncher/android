@@ -201,17 +201,22 @@ jobs:
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           python3 packaging/android/release_assets.py --version "v$APK_VERSION"
-      - name: Build binary patch updates from previous releases
+      - name: Build binary patch update from last release
         if: ${{ !inputs.publish_preview }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff > /dev/null
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           CURR_TAG="v${APK_VERSION}"
-          # Pick the last 2 distinct non-current releases (skipping drafts/previews) to patch from.
-          PREV_TAGS=$(gh release list --limit 10 --json tagName,isDraft --jq '[.[] | select(.isDraft == false and .tagName != "'"$CURR_TAG"'" and (.tagName | startswith("v")) and (.tagName | contains("preview") | not)) | .tagName][:2][]')
+          # Patch generation starts from v0.1006 onward (v0.1006 is the first base release).
+          if [ "$(python3 -c 'import sys; print(1 if int(sys.argv[1].replace(".", "")) <= 1006 else 0)' "$APK_VERSION")" = "1" ]; then
+            echo "Skipping patch generation for $CURR_TAG (patches start after v0.1006)."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff > /dev/null
+          # Pick ONLY the single previous non-draft, non-preview release to patch from.
+          PREV_TAGS=$(gh release list --limit 10 --json tagName,isDraft --jq '[.[] | select(.isDraft == false and .tagName != "'"$CURR_TAG"'" and (.tagName | startswith("v")) and (.tagName | contains("preview") | not)) | .tagName][:1][]')
           mkdir -p "$RUNNER_TEMP/prev_apks"
           PATCH_METAS=()
           for PTAG in $PREV_TAGS; do

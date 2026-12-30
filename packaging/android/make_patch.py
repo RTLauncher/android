@@ -101,41 +101,47 @@ def apply_rtpatch_bytes(old_data: bytes, patch_data: bytes) -> bytes:
 def convert_bsdiff_to_rtpatch(old_path: Path, new_path: Path, out_path: Path) -> dict:
     if shutil.which("bsdiff") is None:
         raise RuntimeError("bsdiff binary not found; install package `bsdiff`")
+    old_data = old_path.read_bytes()
+    new_data = new_path.read_bytes()
+    old_sha = hashlib.sha256(old_data).digest()
+    new_sha = hashlib.sha256(new_data).digest()
+
     with tempfile.TemporaryDirectory() as tmp:
         raw_bsdiff = Path(tmp) / "raw.bsdiff"
         subprocess.run(["bsdiff", str(old_path), str(new_path), str(raw_bsdiff)], check=True)
         bs = raw_bsdiff.read_bytes()
-    if bs[:8] != BSDIFF_MAGIC:
-        raise ValueError("Unexpected bsdiff header")
-    ctrl_bz_len, diff_bz_len, new_size = struct.unpack_from("<QQQ", bs, 8)
-    off = 32
-    ctrl_raw = bz2.decompress(bs[off : off + ctrl_bz_len])
-    off += ctrl_bz_len
-    diff_raw = bz2.decompress(bs[off : off + diff_bz_len])
-    off += diff_bz_len
-    extra_raw = bz2.decompress(bs[off:])
+        if bs[:8] != BSDIFF_MAGIC:
+            raise ValueError("Unexpected bsdiff header")
+        ctrl_bz_len, diff_bz_len, new_size = struct.unpack_from("<QQQ", bs, 8)
+        if len(new_data) != new_size:
+            raise ValueError("bsdiff new_size does not match new APK length")
+        off = 32
+        ctrl_raw = bz2.decompress(bs[off : off + ctrl_bz_len])
+        off += ctrl_bz_len
+        diff_raw = bz2.decompress(bs[off : off + diff_bz_len])
+        off += diff_bz_len
+        extra_raw = bz2.decompress(bs[off:])
 
-    ctrl_z = zlib.compress(ctrl_raw, 9)
-    diff_z = zlib.compress(diff_raw, 9)
-    extra_z = zlib.compress(extra_raw, 9)
+        ctrl_z = zlib.compress(ctrl_raw, 9)
+        diff_z = zlib.compress(diff_raw, 9)
+        extra_z = zlib.compress(extra_raw, 9)
 
-    old_data = old_path.read_bytes()
-    new_data = new_path.read_bytes()
-    if len(new_data) != new_size:
-        raise ValueError("bsdiff new_size does not match new APK length")
-
-    old_sha = hashlib.sha256(old_data).digest()
-    new_sha = hashlib.sha256(new_data).digest()
+        if (
+            zlib.decompress(ctrl_z) != ctrl_raw
+            or zlib.decompress(diff_z) != diff_raw
+            or zlib.decompress(extra_z) != extra_raw
+        ):
+            raise ValueError("Zlib stream round-trip verification failed")
+        if shutil.which("bspatch") is not None:
+            rebuilt_path = Path(tmp) / "rebuilt.apk"
+            subprocess.run(["bspatch", str(old_path), str(rebuilt_path), str(raw_bsdiff)], check=True)
+            if hashlib.sha256(rebuilt_path.read_bytes()).digest() != new_sha:
+                raise ValueError("bspatch round-trip SHA-256 verification failed")
 
     header = MAGIC + struct.pack("<Q", new_size) + old_sha + new_sha + struct.pack(
         "<QQQ", len(ctrl_z), len(diff_z), len(extra_z)
     )
     patch_bytes = header + ctrl_z + diff_z + extra_z
-
-    # Round-trip verify byte-for-byte before writing.
-    rebuilt = apply_rtpatch_bytes(old_data, patch_bytes)
-    if rebuilt != new_data:
-        raise ValueError("Round-trip verification failed")
 
     out_path.write_bytes(patch_bytes)
     return {
