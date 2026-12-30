@@ -201,6 +201,44 @@ jobs:
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
           python3 packaging/android/release_assets.py --version "v$APK_VERSION"
+      - name: Build binary patch updates from previous releases
+        if: ${{ !inputs.publish_preview }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff > /dev/null
+          APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
+          CURR_TAG="v${APK_VERSION}"
+          # Pick the last 2 distinct non-current releases (skipping drafts/previews) to patch from.
+          PREV_TAGS=$(gh release list --limit 10 --json tagName,isDraft --jq '[.[] | select(.isDraft == false and .tagName != "'"$CURR_TAG"'" and (.tagName | startswith("v")) and (.tagName | contains("preview") | not)) | .tagName][:2][]')
+          mkdir -p "$RUNNER_TEMP/prev_apks"
+          PATCH_METAS=()
+          for PTAG in $PREV_TAGS; do
+            PVER="${PTAG#v}"
+            echo "Fetching APKs from previous release $PTAG..."
+            mkdir -p "$RUNNER_TEMP/prev_apks/$PTAG"
+            gh release download "$PTAG" --pattern "rtlauncher-${PTAG}_*.apk" --dir "$RUNNER_TEMP/prev_apks/$PTAG" || continue
+            for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+              OLD_APK="$RUNNER_TEMP/prev_apks/$PTAG/rtlauncher-${PTAG}_${ABI}.apk"
+              NEW_APK="target/android/rtlauncher-${CURR_TAG}_${ABI}.apk"
+              if [ -f "$OLD_APK" ] && [ -f "$NEW_APK" ]; then
+                OUT_PATCH="target/android/rtlauncher-patch-${PTAG}-to-${CURR_TAG}_${ABI}.rtpatch"
+                python3 packaging/android/make_patch.py                   --old "$OLD_APK" --new "$NEW_APK" --out "$OUT_PATCH"                   --from-version "$PVER" --to-version "$APK_VERSION" --abi "$ABI" || true
+                if [ -f "${OUT_PATCH%.rtpatch}.json" ]; then
+                  PATCH_METAS+=("${OUT_PATCH%.rtpatch}.json")
+                fi
+              fi
+            done
+          done
+          python3 -c '
+import json, sys, pathlib
+entries = [json.loads(pathlib.Path(p).read_text()) for p in sys.argv[2:]]
+if entries:
+    pathlib.Path("target/android/patches.json").write_text(json.dumps({"version": sys.argv[1], "patches": entries}, indent=2) + "\n")
+    print(f"Wrote patches.json with {len(entries)} patch(es)")
+' "$APK_VERSION" "${PATCH_METAS[@]}"
+          rm -f target/android/rtlauncher-patch-*.json
       # Publish or update the GitHub Release for this repository.
       - name: Publish the release
         env:
@@ -226,11 +264,15 @@ jobs:
               FLAG="--latest"
             fi
           fi
+          ASSETS=(target/android/rtlauncher-*.apk)
+          for p in target/android/rtlauncher-patch-*.rtpatch target/android/patches.json; do
+            [ -f "$p" ] && ASSETS+=("$p")
+          done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" target/android/rtlauncher-*.apk --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file packaging/android/release-notes.md $FLAG
           else
-            gh release create "$TAG" target/android/rtlauncher-*.apk \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --target "$GITHUB_SHA" \
               --title "$TITLE" --notes-file packaging/android/release-notes.md \
               $FLAG

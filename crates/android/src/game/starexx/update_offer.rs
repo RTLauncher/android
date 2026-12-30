@@ -13,7 +13,8 @@ use horizon_client::{
     starexx_releases::{self as releases, Update as Release},
 };
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use flate2::read::ZlibDecoder;
+use std::io::{BufWriter, Cursor, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -106,47 +107,51 @@ fn check(current: &str) -> Result<Option<Release>, String> {
     Ok(releases::newest(found))
 }
 
-/// The release's APK into files/updates/, checked; its name there.
-fn download(
-    release: &Release,
+fn safe_asset_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn download_file(
+    url: &str,
+    dest: &std::path::Path,
+    expected_size: u64,
+    expected_sha256: Option<&str>,
     shared: &Mutex<Shared>,
     cancel: &AtomicBool,
-) -> Result<String, String> {
-    let ok = |n: &str| {
-        !n.is_empty()
-            && n.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    };
-    if !ok(&release.name) || !release.url.starts_with("https://") {
-        return Err(format!(
-            "the release's APK is named oddly: {}",
-            release.name
-        ));
+) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Refusing non-HTTPS update URL.".into());
     }
-    let dir = updates();
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let part = dir.join(format!("{}.part", release.name));
-    // No limit on the whole download (a slow network), only on each wait.
     let response = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(30))
         .build()
-        .get(&release.url)
+        .get(url)
         .call()
         .map_err(|e| e.to_string())?;
     let total = response
         .header("Content-Length")
         .and_then(|l| l.parse().ok())
-        .unwrap_or(release.size);
-    shared.lock().unwrap_or_else(PoisonError::into_inner).total = total;
+        .unwrap_or(expected_size);
+    {
+        let mut s = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        s.done = 0;
+        s.total = total;
+    }
     let mut body = response.into_reader();
-    let mut file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+    let mut file = std::fs::File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 256 * 1024];
-    let mut done = 0;
+    let mut done = 0u64;
     loop {
         if cancel.load(Ordering::Relaxed) {
+            let _ = std::fs::remove_file(dest);
             return Err("Cancelled.".into());
         }
         let n = body.read(&mut buffer).map_err(|e| e.to_string())?;
@@ -155,17 +160,216 @@ fn download(
         }
         hash.update(&buffer[..n]);
         file.write_all(&buffer[..n])
-            .map_err(|e| format!("{}: {e}", part.display()))?;
+            .map_err(|e| format!("{}: {e}", dest.display()))?;
         done += n as u64;
         shared.lock().unwrap_or_else(PoisonError::into_inner).done = done;
     }
     file.sync_all().map_err(|e| e.to_string())?;
-    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if release.sha256.as_ref().is_some_and(|want| *want != got) || done == 0 {
-        let _ = std::fs::remove_file(&part);
+    let got = hex_bytes(&hash.finalize());
+    if expected_sha256.is_some_and(|want| want != got) || done == 0 {
+        let _ = std::fs::remove_file(dest);
         return Err("The download came out damaged. Try again.".into());
     }
-    std::fs::rename(&part, dir.join(&release.name)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn read_u64_le(bytes: &[u8], off: usize) -> Result<u64, String> {
+    let slice = bytes
+        .get(off..off + 8)
+        .ok_or_else(|| "Truncated patch header.".to_owned())?;
+    Ok(u64::from_le_bytes(slice.try_into().unwrap()))
+}
+
+fn read_offtint(r: &mut impl Read) -> Result<i64, String> {
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b)
+        .map_err(|e| format!("Truncated patch control stream: {e}"))?;
+    let sign = b[7] & 0x80 != 0;
+    b[7] &= 0x7f;
+    let mag = u64::from_le_bytes(b);
+    if mag > i64::MAX as u64 {
+        return Err("Patch offset overflow.".into());
+    }
+    Ok(if sign { -(mag as i64) } else { mag as i64 })
+}
+
+/// Applies an `RTPATCH1` (zlib-compressed bsdiff) patch from `old_apk` to `out_apk`,
+/// verifying `old_sha256`, `new_sha256`, and optional GitHub `want_new_sha256`.
+fn apply_rtpatch(
+    old_apk: &std::path::Path,
+    patch_file: &std::path::Path,
+    out_apk: &std::path::Path,
+    want_new_sha256: Option<&str>,
+) -> Result<(), String> {
+    let patch_bytes = std::fs::read(patch_file).map_err(|e| format!("Read patch: {e}"))?;
+    if patch_bytes.len() < 104 || &patch_bytes[..8] != b"RTPATCH1" {
+        return Err("Invalid RTPATCH1 header.".into());
+    }
+    let new_size = read_u64_le(&patch_bytes, 8)?;
+    let old_hash = &patch_bytes[16..48];
+    let new_hash = &patch_bytes[48..80];
+    let ctrl_len = read_u64_le(&patch_bytes, 80)? as usize;
+    let diff_len = read_u64_le(&patch_bytes, 88)? as usize;
+    let extra_len = read_u64_le(&patch_bytes, 96)? as usize;
+    let end = 104usize
+        .checked_add(ctrl_len)
+        .and_then(|v| v.checked_add(diff_len))
+        .and_then(|v| v.checked_add(extra_len))
+        .ok_or_else(|| "Patch section length overflow.".to_owned())?;
+    if end != patch_bytes.len() {
+        return Err("Patch file length mismatch.".into());
+    }
+    let old_data = std::fs::read(old_apk).map_err(|e| format!("Read installed APK: {e}"))?;
+    let actual_old = Sha256::digest(&old_data);
+    if actual_old.as_slice() != old_hash {
+        return Err("Installed APK does not match patch base checksum.".into());
+    }
+
+    let c_start = 104;
+    let d_start = c_start + ctrl_len;
+    let e_start = d_start + diff_len;
+    let mut ctrl = ZlibDecoder::new(Cursor::new(&patch_bytes[c_start..d_start]));
+    let mut diff = ZlibDecoder::new(Cursor::new(&patch_bytes[d_start..e_start]));
+    let mut extra = ZlibDecoder::new(Cursor::new(&patch_bytes[e_start..end]));
+
+    let out_file =
+        std::fs::File::create(out_apk).map_err(|e| format!("Create patched APK: {e}"))?;
+    let mut writer = BufWriter::with_capacity(256 * 1024, out_file);
+    let mut out_hash = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut old_pos: i64 = 0;
+    let mut new_pos: u64 = 0;
+
+    while new_pos < new_size {
+        let add_len = read_offtint(&mut ctrl)?;
+        let ext_len = read_offtint(&mut ctrl)?;
+        let seek_off = read_offtint(&mut ctrl)?;
+        if add_len < 0 || ext_len < 0 {
+            return Err("Negative block length in patch.".into());
+        }
+        let mut rem = add_len as u64;
+        if new_pos.saturating_add(rem) > new_size {
+            return Err("Patch diff exceeds target size.".into());
+        }
+        while rem > 0 {
+            let chunk = rem.min(buf.len() as u64) as usize;
+            diff.read_exact(&mut buf[..chunk])
+                .map_err(|e| format!("Patch diff read: {e}"))?;
+            for (i, byte) in buf[..chunk].iter_mut().enumerate() {
+                let op = old_pos + i as i64;
+                if op >= 0 && (op as usize) < old_data.len() {
+                    *byte = byte.wrapping_add(old_data[op as usize]);
+                }
+            }
+            out_hash.update(&buf[..chunk]);
+            writer
+                .write_all(&buf[..chunk])
+                .map_err(|e| format!("Write patched APK: {e}"))?;
+            old_pos += chunk as i64;
+            new_pos += chunk as u64;
+            rem -= chunk as u64;
+        }
+        let mut rem_ext = ext_len as u64;
+        if new_pos.saturating_add(rem_ext) > new_size {
+            return Err("Patch extra exceeds target size.".into());
+        }
+        while rem_ext > 0 {
+            let chunk = rem_ext.min(buf.len() as u64) as usize;
+            extra
+                .read_exact(&mut buf[..chunk])
+                .map_err(|e| format!("Patch extra read: {e}"))?;
+            out_hash.update(&buf[..chunk]);
+            writer
+                .write_all(&buf[..chunk])
+                .map_err(|e| format!("Write patched APK: {e}"))?;
+            new_pos += chunk as u64;
+            rem_ext -= chunk as u64;
+        }
+        old_pos += seek_off;
+    }
+    writer
+        .flush()
+        .map_err(|e| format!("Flush patched APK: {e}"))?;
+    drop(writer);
+
+    let actual_new = out_hash.finalize();
+    if actual_new.as_slice() != new_hash {
+        let _ = std::fs::remove_file(out_apk);
+        return Err("Reconstructed APK checksum mismatch.".into());
+    }
+    if let Some(want) = want_new_sha256
+        && hex_bytes(&actual_new) != want
+    {
+        let _ = std::fs::remove_file(out_apk);
+        return Err("Reconstructed APK does not match release digest.".into());
+    }
+    Ok(())
+}
+
+/// Downloads a tiny binary patch when available and reconstructs the exact signed APK from the
+/// installed APK; otherwise falls back automatically to downloading the full release APK.
+fn download(
+    release: &Release,
+    shared: &Mutex<Shared>,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    if !safe_asset_name(&release.name) || !release.url.starts_with("https://") {
+        return Err(format!(
+            "the release's APK is named oddly: {}",
+            release.name
+        ));
+    }
+    let dir = updates();
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let target = dir.join(&release.name);
+    let part = dir.join(format!("{}.part", release.name));
+
+    if let (Some(patch), Some(installed_apk)) = (
+        release.patch.as_ref(),
+        std::env::var_os("APK_SOURCE_DIR").map(PathBuf::from),
+    ) && safe_asset_name(&patch.name)
+        && installed_apk.is_file()
+    {
+        let patch_path = dir.join(&patch.name);
+        match download_file(
+            &patch.url,
+            &patch_path,
+            patch.size,
+            patch.sha256.as_deref(),
+            shared,
+            cancel,
+        )
+        .and_then(|()| apply_rtpatch(&installed_apk, &patch_path, &part, release.sha256.as_deref()))
+        {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&patch_path);
+                std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
+                log::info!("RTLauncher: applied tiny patch {} cleanly", patch.name);
+                return Ok(release.name.clone());
+            }
+            Err(e) if cancel.load(Ordering::Relaxed) => {
+                let _ = std::fs::remove_file(&patch_path);
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&patch_path);
+                let _ = std::fs::remove_file(&part);
+                log::warn!("RTLauncher: patch update failed ({e}); falling back to full APK");
+            }
+        }
+    }
+
+    download_file(
+        &release.url,
+        &part,
+        release.size,
+        release.sha256.as_deref(),
+        shared,
+        cancel,
+    )?;
+    std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
     Ok(release.name.clone())
 }
 
@@ -201,13 +405,15 @@ impl Game<'_> {
                                 "Horizon: RTLauncher {} is out (this is {current})",
                                 r.version
                             );
+                            let dl_size = r.patch.as_ref().map_or(r.size, |p| p.size);
+                            let kind = if r.patch.is_some() { " patch" } else { "" };
                             horizon_client::platform::notify_alert(
                                 102,
                                 &format!("Update available: {}", r.version),
                                 &format!(
-                                    "RTLauncher {} ({:.1} MB) is available.",
+                                    "RTLauncher {} ({:.1} MB{kind}) is available.",
                                     r.version,
-                                    r.size as f64 / 1_000_000.0
+                                    dl_size as f64 / 1_000_000.0
                                 ),
                             );
                         }
@@ -259,11 +465,17 @@ impl Game<'_> {
             (Some(Stage::Ask), Some(release)) => Some((
                 ALERT_UPDATE_ASK,
                 format!("RTLauncher {} is out", release.version),
-                format!(
-                    "Update now? Download size: {:.1} MB. Android installs it over this app and \
-                     keeps your worlds and settings.",
-                    release.size as f64 / 1_000_000.0
-                ),
+                match &release.patch {
+                    Some(patch) => format!(
+                        "Update now? Tiny patch download: {:.1} MB (full APK: {:.1} MB). Android                          installs it over this app and keeps your worlds and settings.",
+                        patch.size as f64 / 1_000_000.0,
+                        release.size as f64 / 1_000_000.0
+                    ),
+                    None => format!(
+                        "Update now? Download size: {:.1} MB. Android installs it over this app                          and keeps your worlds and settings.",
+                        release.size as f64 / 1_000_000.0
+                    ),
+                },
                 "Update",
                 "Tomorrow",
                 "No",
@@ -275,9 +487,14 @@ impl Game<'_> {
                         .shared
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner);
-                    (shared.done, shared.total.max(release.size))
+                    let fallback = release.patch.as_ref().map_or(release.size, |p| p.size);
+                    (shared.done, if shared.total > 0 { shared.total } else { fallback })
                 };
-                let message = format!("{} of {} MB", done / 1_000_000, total / 1_000_000);
+                let message = format!(
+                    "{:.1} of {:.1} MB",
+                    done as f64 / 1_000_000.0,
+                    total as f64 / 1_000_000.0
+                );
                 Some((
                     ALERT_UPDATE_DOWNLOADING,
                     format!("Downloading RTLauncher {}", release.version),

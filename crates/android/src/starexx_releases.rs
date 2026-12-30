@@ -33,7 +33,17 @@ pub fn newer(latest: &str, current: &str) -> bool {
     numbers(latest) > numbers(current)
 }
 
-/// A Starexx release's APK.
+/// A binary delta patch (`RTPATCH1`) from the installed version to a newer release APK.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Patch {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    /// The patch asset's SHA-256 (hex), when provided by GitHub.
+    pub sha256: Option<String>,
+}
+
+/// A Starexx release's APK (plus an optional tiny delta patch from the installed version).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Update {
     /// Without its `v`: `0.8.0`.
@@ -44,6 +54,8 @@ pub struct Update {
     pub size: u64,
     /// The SHA-256 GitHub gives for it (hex), checked after the download.
     pub sha256: Option<String>,
+    /// Optional binary patch from the currently installed version to this APK.
+    pub patch: Option<Patch>,
 }
 
 /// The Android ABI of this process (not every ABI the device can run).
@@ -79,11 +91,31 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
         return None;
     }
     let version = tag.trim_start_matches('v');
+    let assets = latest["assets"].as_array()?;
     let name = format!("rtlauncher-v{version}_{abi}.apk");
-    let apk = latest["assets"]
-        .as_array()?
+    let apk = assets
         .iter()
         .find(|a| a["name"].as_str() == Some(name.as_str()))?;
+    let current_clean = current.trim_start_matches('v');
+    let patch_name = format!("rtlauncher-patch-v{current_clean}-to-v{version}_{abi}.rtpatch");
+    let patch = assets
+        .iter()
+        .find(|a| a["name"].as_str() == Some(patch_name.as_str()))
+        .and_then(|a| {
+            let url = a["browser_download_url"]
+                .as_str()
+                .filter(|u| u.starts_with("https://"))?
+                .to_owned();
+            Some(Patch {
+                name: a["name"].as_str()?.to_owned(),
+                url,
+                size: a["size"].as_u64().unwrap_or(0),
+                sha256: a["digest"]
+                    .as_str()
+                    .and_then(|d| d.strip_prefix("sha256:"))
+                    .map(str::to_owned),
+            })
+        });
     Some(Update {
         version: version.to_owned(),
         name: apk["name"].as_str()?.to_owned(),
@@ -96,6 +128,7 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
             .as_str()
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(str::to_owned),
+        patch,
     })
 }
 
@@ -353,6 +386,7 @@ mod tests {
             url: url.into(),
             size: 1,
             sha256: None,
+            patch: None,
         };
         let org = update("0.1002", "org");
         let own = update("0.1001", "own");

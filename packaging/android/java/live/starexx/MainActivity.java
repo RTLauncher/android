@@ -126,6 +126,15 @@ public class MainActivity extends NativeActivity {
                 // The game then marks no build as made for this install: none loads.
             }
         }
+        String sourceDir = getApplicationInfo().sourceDir;
+        if (sourceDir != null) {
+            try {
+                // Exact path to this installed signed APK, used by the delta patch updater.
+                Os.setenv("APK_SOURCE_DIR", sourceDir, true);
+            } catch (ErrnoException ignored) {
+                // Patch updater falls back to downloading the full APK.
+            }
+        }
         File build = NativeMods.chosen(this, versionName());
         if (build != null) {
             try {
