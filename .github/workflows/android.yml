@@ -231,13 +231,9 @@ jobs:
               fi
             done
           done
-          python3 -c '
-import json, sys, pathlib
-entries = [json.loads(pathlib.Path(p).read_text()) for p in sys.argv[2:]]
-if entries:
-    pathlib.Path("target/android/patches.json").write_text(json.dumps({"version": sys.argv[1], "patches": entries}, indent=2) + "\n")
-    print(f"Wrote patches.json with {len(entries)} patch(es)")
-' "$APK_VERSION" "${PATCH_METAS[@]}"
+          if [ ${#PATCH_METAS[@]} -gt 0 ]; then
+            python3 -c 'import json, pathlib, sys; entries = [json.loads(pathlib.Path(p).read_text()) for p in sys.argv[2:]]; pathlib.Path("target/android/patches.json").write_text(json.dumps({"version": sys.argv[1], "patches": entries}, indent=2) + "\n"); print(f"Wrote patches.json with {len(entries)} patch(es)")' "$APK_VERSION" "${PATCH_METAS[@]}"
+          fi
           rm -f target/android/rtlauncher-patch-*.json
       # Publish or update the GitHub Release for this repository.
       - name: Publish the release
