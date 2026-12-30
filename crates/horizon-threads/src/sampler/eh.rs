@@ -6,8 +6,11 @@ use std::fs::File;
 use std::ops::Range;
 use std::sync::Arc;
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use framehop::{CacheNative, MayAllocateDuringUnwind, Module, ModuleSectionInfo};
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use framehop::{Unwinder, UnwinderNative};
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use object::{Object, ObjectSection, ReadCache};
 
 use crate::unwind::Regs;
@@ -22,8 +25,10 @@ pub(crate) struct Loaded {
 }
 
 /// An ELF file's sections as framehop wants them; only the unwind tables are read, not the code.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 struct Sections<'a>(object::File<'a, &'a ReadCache<File>>);
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 impl ModuleSectionInfo<Data> for Sections<'_> {
     fn base_svma(&self) -> u64 {
         0
@@ -64,10 +69,11 @@ unsafe extern "C" fn collect(
     let lo = loads.clone().map(|p| p.p_vaddr).min();
     let hi = loads.map(|p| p.p_vaddr + p.p_memsz).max();
     if let (Some(lo), Some(hi)) = (lo, hi) {
+        let base = base as u64;
         out.push(Loaded {
             path,
             base,
-            range: base + lo..base + hi,
+            range: base + lo as u64..base + hi as u64,
         });
     }
     0
@@ -86,6 +92,7 @@ pub(crate) fn loaded_modules() -> Vec<Loaded> {
     modules
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn load(m: &Loaded) -> Option<Module<Data>> {
     let cache = ReadCache::new(File::open(&m.path).ok()?);
     let file = object::File::parse(&cache).ok()?;
@@ -107,12 +114,14 @@ fn native(r: &Regs) -> framehop::UnwindRegsNative {
     framehop::UnwindRegsNative::new(r.lr as u64, r.sp as u64, r.fp as u64)
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub struct StackUnwinder {
     unwinder: UnwinderNative<Data, MayAllocateDuringUnwind>,
     cache: CacheNative<MayAllocateDuringUnwind>,
     seen: HashSet<u64>,
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 impl StackUnwinder {
     pub fn new() -> Self {
         Self {
@@ -162,5 +171,30 @@ impl StackUnwinder {
             n += 1;
         }
         n
+    }
+}
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub struct StackUnwinder;
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl StackUnwinder {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn refresh(&mut self) {}
+
+    pub fn unwind(&mut self, _regs: &Regs, _stack: &[u8], _out: &mut [usize]) -> usize {
+        0
+    }
+
+    pub fn unwind_with(
+        &mut self,
+        _regs: &Regs,
+        _read: impl FnMut(u64) -> Result<u64, ()>,
+        _out: &mut [usize],
+    ) -> usize {
+        0
     }
 }

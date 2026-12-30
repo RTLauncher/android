@@ -61,6 +61,15 @@ impl Regs {
                 lr: m.regs[30] as usize,
             }
         }
+        #[cfg(all(
+            not(target_vendor = "apple"),
+            not(target_arch = "x86_64"),
+            not(target_arch = "aarch64")
+        ))]
+        {
+            let _ = uc;
+            Self::default()
+        }
     }
 }
 
