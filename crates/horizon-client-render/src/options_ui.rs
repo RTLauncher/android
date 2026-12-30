@@ -952,9 +952,9 @@ impl Opt {
                 .label(s, &crate::gfx::EffectiveOutput::NONE),
             Opt::Display(d) => {
                 if d.margin_preview().is_some() {
-                    generic(c, Text::literal(format!("{}%", d.value(s))))
+                    Text::literal(format!("{}%", d.value(s)))
                 } else {
-                    generic(c, Text::literal(d.choice_name(d.value(s))))
+                    Text::literal(d.choice_name(d.value(s)))
                 }
             }
             Opt::HideLightningFlashes => on_off(s.file.bool("hideLightningFlashes")),
