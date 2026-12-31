@@ -1018,7 +1018,7 @@ impl ModsScreen {
         // The footer: Open Mods Folder | Mod Details (disabled until a mod is selected) | Done.
         let labels = [
             tr("horizon.mods.open_folder"),
-            "Mod Details".to_owned(),
+            Text::literal("Mod Details"),
             tr("gui.done"),
         ];
         let footer_active = [true, self.selected.is_some(), true];
