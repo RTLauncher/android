@@ -329,10 +329,11 @@ impl Game<'_> {
             b.width,
             self.mobile.ui.utility_offset_y,
         );
+        self.mobile.ui.resolution_scale = self.settings.horizon.resolution_scale.clamp(20, 100);
         self.mobile.ui.draw(b, &self.gui.atlas, in_menu);
         area.finish(b);
         self.mobile.ui.draw_keyboard(b, &self.gui.atlas);
-        if self.mobile.ui.virtual_mouse {
+        if in_menu && self.mobile.ui.virtual_mouse {
             let [x, y] = self.interface_origin();
             ui::draw_pointer(
                 b,
@@ -780,11 +781,12 @@ impl Game<'_> {
         self.mobile.ui.release_all_mouse();
         self.mobile.ui.cancel();
         let enable = !self.mobile.ui.virtual_mouse;
+        let in_menu = self.pad_in_menu();
         self.mobile.controls.settings.virtual_mouse_enabled = enable;
         self.mobile.controls.settings.virtual_mouse_hidden = !enable;
-        self.mobile.ui.virtual_mouse = enable;
+        self.mobile.ui.virtual_mouse = enable && in_menu;
         self.mobile.ui.menu_direct_pointer = !enable;
-        self.mobile.ui.classic_in_game_mouse = enable && matches!(self.screen, Screen::Playing);
+        self.mobile.ui.classic_in_game_mouse = false;
         self.settings.touch = self.mobile.controls.settings.clone();
         let _ = self.mobile.controls.settings.save();
         self.android_sync_pointer();
@@ -1437,6 +1439,24 @@ impl Game<'_> {
                     }
                     Action::ToggleGui => self.toggle_gui_visibility(),
                     Action::More => self.mobile.ui.expanded = !self.mobile.ui.expanded,
+                    Action::CustomHud => {
+                        self.mobile.ui.expanded = false;
+                        self.android_touch_haptic(14);
+                        horizon_client::android::open_control_editor();
+                    }
+                    Action::CycleRes => {
+                        let cur = self.settings.horizon.resolution_scale.clamp(20, 100);
+                        let next = if cur <= 20 {
+                            100
+                        } else {
+                            (cur.saturating_sub(10)).max(20)
+                        };
+                        self.settings.horizon.resolution_scale = next;
+                        self.mobile.ui.resolution_scale = next;
+                        self.apply_settings();
+                        self.settings.save(&Self::options_path());
+                        self.android_touch_haptic(12);
+                    }
                     Action::Keyboard => {
                         if mobile_platform::active() {
                             mobile_platform::hide();

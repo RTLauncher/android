@@ -170,8 +170,8 @@ struct Geo {
     panel: [i32; 4],
     /// Homepage, Issues and Config.
     buttons: [[i32; 4]; 3],
-    /// Open Mods Folder and Back.
-    footer: [[i32; 4]; 2],
+    /// Open Mods Folder, Mod Details, and Back/Done.
+    footer: [[i32; 4]; 3],
 }
 
 fn hit(r: [i32; 4], x: f64, y: f64) -> bool {
@@ -346,8 +346,8 @@ impl ModsScreen {
         let button_w = PANEL_W / 3 - 1;
         let gap = (PANEL_W + 2 * FRAME_PAD - 3 * button_w) / 4;
         let button_y = HEADER_H + view + (BUTTONS_H - CONTROL_H);
-        let footer_w = ((self.width - 4) / 2).clamp(1, 150);
-        let footer_x = (self.width - (2 * footer_w + 4)) / 2;
+        let footer_w = ((self.width - 8) / 3).clamp(1, 120);
+        let footer_x = (self.width - (3 * footer_w + 8)) / 2;
         let footer_y = self.height - FOOTER_H + 6 + 5;
         Geo {
             search: [left, top, SIDEBAR_W - SORT_W - 4, CONTROL_H],
@@ -367,7 +367,7 @@ impl ModsScreen {
                     CONTROL_H,
                 ]
             }),
-            footer: [0, 1].map(|i| [footer_x + i * (footer_w + 4), footer_y, footer_w, 20]),
+            footer: [0, 1, 2].map(|i| [footer_x + i * (footer_w + 4), footer_y, footer_w, 20]),
         }
     }
     /// Puts the search box where the layout has it.
@@ -667,10 +667,22 @@ impl ModsScreen {
         for (i, r) in g.footer.into_iter().enumerate() {
             if hit(r, x, y) {
                 self.search.focused = false;
-                let action = if i == 0 {
-                    Action::OpenFolder
-                } else {
-                    Action::Back
+                let action = match i {
+                    0 => Action::OpenFolder,
+                    1 => {
+                        if let Some(sel) = self.selected {
+                            let e = &self.entries[sel];
+                            if e.config && e.index.is_some() {
+                                Action::Config(e.index.unwrap())
+                            } else {
+                                self.panel.amount = 0.0;
+                                Action::None
+                            }
+                        } else {
+                            return (Action::None, false);
+                        }
+                    }
+                    _ => Action::Back,
                 };
                 return (action, true);
             }
@@ -1003,12 +1015,23 @@ impl ModsScreen {
             );
         }
 
-        // The footer.
-        let labels = [tr("horizon.mods.open_folder"), tr("gui.back")];
-        for (i, (r, label)) in g.footer.into_iter().zip(&labels).enumerate() {
+        // The footer: Open Mods Folder | Mod Details (disabled until a mod is selected) | Done.
+        let labels = [
+            tr("horizon.mods.open_folder"),
+            "Mod Details".to_owned(),
+            tr("gui.done"),
+        ];
+        let footer_active = [true, self.selected.is_some(), true];
+        for ((i, (r, label)), active) in g
+            .footer
+            .into_iter()
+            .zip(&labels)
+            .enumerate()
+            .zip(footer_active)
+        {
             let hover = d::inside(mouse, r[0], r[1], r[2], r[3]);
-            crate::widgets::widget_cursor(hover, true);
-            if i == 1 {
+            crate::widgets::widget_cursor(hover, active);
+            if i == 2 {
                 crate::widgets::declare_action(
                     crate::widgets::Action::Back,
                     [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32],
@@ -1016,7 +1039,16 @@ impl ModsScreen {
                 );
             }
             d::button(
-                &mut out, m, label, r[0], r[1], r[2], r[3], true, hover, now_ms,
+                &mut out,
+                m,
+                label,
+                r[0],
+                r[1],
+                r[2],
+                r[3],
+                active,
+                hover && active,
+                now_ms,
             );
         }
         if let Some(tooltip) = tooltip {

@@ -16,6 +16,11 @@ pub fn latest_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/latest")
 }
 
+/// Recent releases (including pre-releases) when the user opts into pre-releases.
+pub fn releases_url(repository: &str) -> String {
+    format!("https://api.github.com/repos/{repository}/releases?per_page=10")
+}
+
 /// A repository's release of native mod builds (native-mods.yml publishes to it).
 pub fn native_builds_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/tags/native-builds")
@@ -56,6 +61,10 @@ pub struct Update {
     pub sha256: Option<String>,
     /// Optional binary patch from the currently installed version to this APK.
     pub patch: Option<Patch>,
+    /// Release display title from GitHub (falls back to `RTLauncher v<version>`).
+    pub title: String,
+    /// Raw release body markdown from GitHub for the Patch Notes popup.
+    pub body: String,
 }
 
 /// The Android ABI of this process (not every ABI the device can run).
@@ -116,6 +125,13 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
                     .map(str::to_owned),
             })
         });
+    let title = latest["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("RTLauncher v{version}"));
+    let body = latest["body"].as_str().unwrap_or("").to_owned();
     Some(Update {
         version: version.to_owned(),
         name: apk["name"].as_str()?.to_owned(),
@@ -129,7 +145,21 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(str::to_owned),
         patch,
+        title,
+        body,
     })
+}
+
+/// Picks the newest eligible update from a GitHub releases array response.
+pub fn update_in_list(list: &serde_json::Value, current: &str, include_prerelease: bool) -> Option<Update> {
+    let arr = list.as_array()?;
+    let candidates = arr.iter().filter(|r| {
+        if r["draft"].as_bool().unwrap_or(false) {
+            return false;
+        }
+        include_prerelease || !r["prerelease"].as_bool().unwrap_or(false)
+    });
+    newest(candidates.filter_map(|r| update_in(r, current)))
 }
 
 /// The newest of the updates the repositories offer; the first of two of one version.
@@ -387,6 +417,8 @@ mod tests {
             size: 1,
             sha256: None,
             patch: None,
+            title: format!("RTLauncher v{version}"),
+            body: String::new(),
         };
         let org = update("0.1002", "org");
         let own = update("0.1001", "own");

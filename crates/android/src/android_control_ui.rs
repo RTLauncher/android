@@ -27,6 +27,8 @@ pub struct TouchUi {
     pub utility_offset_y: f32,
     pub hub_visible: bool,
     pub more_button_visible: bool,
+    /// Current world resolution scale (20..=100) shown on Quick Keys `Res` button.
+    pub resolution_scale: u32,
     /// Options' pauseOnLostFocus, as the game has it: the Recommended tab's "Pause in the
     /// Background" row.
     pub pause_in_background: bool,
@@ -104,6 +106,7 @@ impl Default for TouchUi {
             utility_offset_y: 0.,
             hub_visible: false,
             more_button_visible: false,
+            resolution_scale: 100,
             pause_in_background: true,
             expanded: false,
             floating_menu: false,
@@ -306,6 +309,8 @@ pub enum Action {
     ToggleGui,
     MouseButton(bool),
     More,
+    CustomHud,
+    CycleRes,
 }
 
 const KEYS: [(&str, KeyCode); 28] = [
@@ -531,9 +536,9 @@ impl TouchUi {
         if in_menu {
             return true;
         }
-        // Gameplay requires an explicit press too. Losing capture or hiding the HUD
-        // must never resurrect a menu cursor.
-        self.classic_in_game_mouse
+        // Virtual mouse is menus-only; never show it in gameplay.
+        self.classic_in_game_mouse = false;
+        false
     }
 
     /// Captures a physical or soft-keyboard `KeyCode` when the `Send Custom Input` picker modal is open.
@@ -822,14 +827,7 @@ impl TouchUi {
             Gesture::None
         }
     }
-    pub fn action(&self, w: f32, h: f32, p: [f32; 2], menu: bool) -> Option<Action> {
-        if !self.classic_mode && menu && self.virtual_mouse {
-            for ([x, y, width, height], right) in mouse_button_rects(w, h) {
-                if (x..x + width).contains(&p[0]) && (y..y + height).contains(&p[1]) {
-                    return Some(Action::MouseButton(right));
-                }
-            }
-        }
+    pub fn action(&self, _w: f32, _h: f32, p: [f32; 2], _menu: bool) -> Option<Action> {
         let p = [
             p[0] + if self.hub_visible { 0. } else { 36. },
             p[1] - self.utility_offset_y,
@@ -848,8 +846,16 @@ impl TouchUi {
             }
         }
         let p = [p[0] - if self.hub_visible { 0. } else { 36. }, p[1]];
-        if self.expanded && (3.0..51.0).contains(&p[0]) && (195.0..215.0).contains(&p[1]) {
-            return Some(Action::LatchF3);
+        if self.expanded && (195.0..215.0).contains(&p[1]) {
+            if (3.0..51.0).contains(&p[0]) {
+                return Some(Action::LatchF3);
+            }
+            if (53.0..113.0).contains(&p[0]) {
+                return Some(Action::CustomHud);
+            }
+            if (115.0..173.0).contains(&p[0]) {
+                return Some(Action::CycleRes);
+            }
         }
         if self.expanded && (3.0..203.0).contains(&p[0]) && (27.0..195.0).contains(&p[1]) {
             let (x, y) = (p[0] - 3.0, p[1] - 27.0);
@@ -865,17 +871,8 @@ impl TouchUi {
         }
         None
     }
-    pub fn draw(&self, b: &mut HudBatch, a: &HudAtlas, menu: bool) {
+    pub fn draw(&self, b: &mut HudBatch, a: &HudAtlas, _menu: bool) {
         let prev_opacity = crate::android_controls::current_hud_opacity_scale();
-        if menu
-            && !self.classic_mode
-            && self.virtual_mouse
-            && prev_opacity > 0.01
-        {
-            let [lmb, rmb] = mouse_button_rects(b.width, b.height);
-            button(b, a, "LMB", lmb.0[0], lmb.0[1], lmb.0[2]);
-            button(b, a, "RMB", rmb.0[0], rmb.0[1], rmb.0[2]);
-        }
         // Quick Keys ignore global controls transparency.
         crate::android_controls::set_current_hud_opacity_scale(1.0);
         if !self.expanded {
@@ -921,6 +918,23 @@ impl TouchUi {
             3.0,
             195.0 + self.utility_offset_y,
             48.0,
+        );
+        button(
+            b,
+            a,
+            "Custom HUD",
+            53.0,
+            195.0 + self.utility_offset_y,
+            60.0,
+        );
+        let res_label = format!("Res: {}%", self.resolution_scale.clamp(20, 100));
+        button(
+            b,
+            a,
+            &res_label,
+            115.0,
+            195.0 + self.utility_offset_y,
+            58.0,
         );
         for (i, (label, _)) in KEYS.iter().enumerate() {
             button(

@@ -538,12 +538,19 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                     ],
                 ),
                 (
-                    "Power",
-                    vec![h(
-                        H::BatteryMode,
-                        None,
-                        "60 FPS cap (30 in menus or unfocused), half the workers: less power.",
-                    )],
+                    "Performance",
+                    vec![
+                        h(
+                            H::BatteryMode,
+                            None,
+                            "60 FPS cap (30 in menus or unfocused), half the workers: less power.",
+                        ),
+                        h(
+                            H::Overlay,
+                            None,
+                            "Frame rate and frame times over the game, with a graph.",
+                        ),
+                    ],
                 ),
             ],
         ),
@@ -603,14 +610,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         ),
                     ],
                 ),
-                (
-                    "Overlay",
-                    vec![h(
-                        H::Overlay,
-                        None,
-                        "Frame rate and frame times over the game, with a graph.",
-                    )],
-                ),
+
             ],
         ),
         (

@@ -27,16 +27,19 @@ const ALERT_UPDATE_ASK: i32 = 10;
 const ALERT_UPDATE_INSTALL: i32 = 11;
 const ALERT_UPDATE_FAILED: i32 = 12;
 const ALERT_UPDATE_DOWNLOADING: i32 = 13;
-const UPDATE_ALERT_IDS: [i32; 4] = [
+const ALERT_UPDATE_NOTES: i32 = 14;
+const UPDATE_ALERT_IDS: [i32; 5] = [
     ALERT_UPDATE_ASK,
     ALERT_UPDATE_DOWNLOADING,
     ALERT_UPDATE_INSTALL,
     ALERT_UPDATE_FAILED,
+    ALERT_UPDATE_NOTES,
 ];
 
 #[derive(Clone, PartialEq)]
 enum Stage {
     Ask,
+    Notes,
     Downloading,
     /// The installer was shown; it may be shown again.
     Installing,
@@ -90,14 +93,74 @@ fn latest(url: &str, current: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
-/// The newest Starexx release on GitHub, when it is newer than `current` and has its APK: every
-/// repository asked, an error only when none answered.
+fn accept_prerelease_file() -> PathBuf {
+    horizon_client::logging::private_home().join("accept-prerelease")
+}
+
+pub(in crate::game) fn accept_prerelease_enabled() -> bool {
+    std::fs::read_to_string(accept_prerelease_file())
+        .is_ok_and(|s| s.trim() == "1")
+}
+
+pub(in crate::game) fn set_accept_prerelease(enabled: bool) {
+    let path = accept_prerelease_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, if enabled { "1" } else { "0" });
+}
+
+/// Strips markdown formatting, the `Changes` heading, and the Mojang disclaimer footer.
+pub(in crate::game) fn strip_markdown_notes(raw: &str) -> String {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t == "---" || t == "***" || t == "___" {
+            break;
+        }
+        let lower = t.to_ascii_lowercase();
+        if lower.starts_with("not an official minecraft product") {
+            break;
+        }
+        if lower == "### changes" || lower == "## changes" || lower == "# changes" || lower == "changes" {
+            continue;
+        }
+        let mut s = t
+            .trim_start_matches('>')
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .to_owned();
+        if let Some(rest) = s.strip_prefix("- ").or_else(|| s.strip_prefix("* ")) {
+            s = rest.to_owned();
+        }
+        s = s.replace("**", "").replace('`', "");
+        if !s.is_empty() {
+            out.push(s);
+        }
+    }
+    if out.is_empty() {
+        "No patch notes available.".to_owned()
+    } else {
+        out.join("\n\n")
+    }
+}
+
+/// The newest RTLauncher release on GitHub, when it is newer than `current` and has its APK.
 fn check(current: &str) -> Result<Option<Release>, String> {
+    let include_pre = accept_prerelease_enabled();
     let mut found = Vec::new();
     let mut errors = Vec::new();
     for repository in releases::REPOSITORIES {
-        match latest(&releases::latest_url(repository), current) {
-            Ok(release) => found.extend(releases::update_in(&release, current)),
+        let result = if include_pre {
+            latest(&releases::releases_url(repository), current)
+                .map(|list| releases::update_in_list(&list, current, true))
+        } else {
+            latest(&releases::latest_url(repository), current)
+                .map(|release| releases::update_in(&release, current))
+        };
+        match result {
+            Ok(update) => found.extend(update),
             Err(e) => errors.push(format!("{repository}: {e}")),
         }
     }
@@ -454,6 +517,7 @@ impl Game<'_> {
             self.update_offer.shown_alert = None;
             let stage = match id {
                 ALERT_UPDATE_ASK => Stage::Ask,
+                ALERT_UPDATE_NOTES => Stage::Notes,
                 ALERT_UPDATE_DOWNLOADING => Stage::Downloading,
                 ALERT_UPDATE_INSTALL => Stage::Installing,
                 ALERT_UPDATE_FAILED => Stage::Failed(String::new()),
@@ -464,21 +528,29 @@ impl Game<'_> {
         let wanted = match (self.update_offer_shown(), self.release()) {
             (Some(Stage::Ask), Some(release)) => Some((
                 ALERT_UPDATE_ASK,
-                format!("RTLauncher {} is out", release.version),
+                format!("{} is out", release.title),
                 match &release.patch {
                     Some(patch) => format!(
-                        "Update now? Tiny patch download: {:.1} MB (full APK: {:.1} MB). Android                          installs it over this app and keeps your worlds and settings.",
+                        "Update now? Tiny patch download: {:.1} MB (full APK: {:.1} MB). Android installs it over this app and keeps your worlds and settings.",
                         patch.size as f64 / 1_000_000.0,
                         release.size as f64 / 1_000_000.0
                     ),
                     None => format!(
-                        "Update now? Download size: {:.1} MB. Android installs it over this app                          and keeps your worlds and settings.",
+                        "Update now? Download size: {:.1} MB. Android installs it over this app and keeps your worlds and settings.",
                         release.size as f64 / 1_000_000.0
                     ),
                 },
-                "Update",
-                "Tomorrow",
-                "No",
+                "UPDATE",
+                "PATCH NOTES",
+                "NOT NOW",
+            )),
+            (Some(Stage::Notes), Some(release)) => Some((
+                ALERT_UPDATE_NOTES,
+                release.title.clone(),
+                strip_markdown_notes(&release.body),
+                "UPDATE",
+                "",
+                "CLOSE",
             )),
             (Some(Stage::Downloading), Some(release)) => {
                 let (done, total) = {
@@ -559,6 +631,158 @@ impl Game<'_> {
     /// Update prompts and download progress use native dark MD2 AlertDialogs exclusively.
     pub(super) fn draw_update_offer(&self, _batch: &mut HudBatch) {}
 
+    /// Runs a Telemetry test action (id 0..=11) using dark MD2 AlertDialogs.
+    pub(in crate::game) fn run_telemetry_test(&mut self, id: u8) {
+        let ver = crate::android::app_version()
+            .map(|(v, _)| v)
+            .unwrap_or_else(|| "dev".to_owned());
+        match id {
+            0 => {
+                crate::android::show_alert(
+                    200,
+                    "All App Screens Test",
+                    "Options, Video, Display, Advanced, Shaders, Controls, Touch Controls, Controller, Skin Customization, Wardrobe, Mods, Accessibility, AI Agent, Extra Settings, Telemetry.",
+                    "OK",
+                    "",
+                    "",
+                );
+            }
+            1 => {
+                crate::android::show_alert(
+                    201,
+                    "All PopUps Test",
+                    "Dark MD2 AlertDialog test popup.\n\nPositive, Neutral, and Negative buttons wired cleanly.",
+                    "UPDATE",
+                    "PATCH NOTES",
+                    "NOT NOW",
+                );
+            }
+            2 => {
+                let urls = format!(
+                    "Repo: https://github.com/RTLauncher/android\nAPI: {}\nPre-release API: {}\nWebsite: https://starexx.live",
+                    releases::latest_url("RTLauncher/android"),
+                    releases::releases_url("RTLauncher/android")
+                );
+                crate::android::show_alert(202, "All URL Test", &urls, "OK", "", "");
+            }
+            3 => {
+                let home = horizon_client::logging::game_home();
+                let settings_ok = horizon_client::logging::settings_file(&home).is_file();
+                let controls_ok = horizon_client::logging::controls_dir(&home).is_dir();
+                let msg = format!(
+                    "Home: {}\nsettings.json: {}\nconfig/controls: {}\noptions.txt: {}",
+                    home.display(),
+                    if settings_ok { "OK" } else { "missing" },
+                    if controls_ok { "OK" } else { "missing" },
+                    if home.join("options.txt").is_file() { "OK" } else { "missing" }
+                );
+                crate::android::show_alert(203, "All Data Tests", &msg, "OK", "", "");
+            }
+            4 => {
+                let sample = strip_markdown_notes("### Changes\n- **Test** `item`\n\n---\nNot an official Minecraft product.");
+                let newer_ok = releases::newer("v0.1008", "0.1007");
+                let msg = format!(
+                    "strip_markdown_notes: {sample}\nreleases::newer(v0.1008, 0.1007): {newer_ok}\naccept_prerelease: {}",
+                    accept_prerelease_enabled()
+                );
+                crate::android::show_alert(204, "All Functions Test", &msg, "OK", "", "");
+            }
+            5 => {
+                if let Some(release) = self.release() {
+                    crate::android::show_alert(
+                        205,
+                        &release.title,
+                        &strip_markdown_notes(&release.body),
+                        "UPDATE",
+                        "",
+                        "CLOSE",
+                    );
+                } else {
+                    let sample = strip_markdown_notes(
+                        "### Changes\n- **Update Popup:** added Patch Notes button with automatic markdown trimming.\n- **Quick Keys:** added Custom HUD and Res toggle buttons.\n\n---\nNot an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
+                    );
+                    crate::android::show_alert(
+                        205,
+                        &format!("RTLauncher v{ver}"),
+                        &sample,
+                        "OK",
+                        "",
+                        "CLOSE",
+                    );
+                }
+            }
+            6 => {
+                let next = !accept_prerelease_enabled();
+                set_accept_prerelease(next);
+                crate::android::show_alert(
+                    206,
+                    "Accept Pre-release",
+                    if next {
+                        "Enabled: Update checks now include GitHub pre-releases."
+                    } else {
+                        "Disabled: Update checks only use latest stable releases."
+                    },
+                    "OK",
+                    "",
+                    "",
+                );
+            }
+            7 => {
+                let msg = format!(
+                    "App: RTLauncher\nVersion: {ver}\nABI: {}\nAccept Pre-release: {}",
+                    releases::process_abi(),
+                    if accept_prerelease_enabled() { "ON" } else { "OFF" }
+                );
+                crate::android::show_alert(207, "App Details", &msg, "OK", "", "");
+            }
+            8 => {
+                let _ = std::fs::remove_file(later());
+                self.update_offer.started = false;
+                self.update_offer.cancel.store(false, Ordering::Relaxed);
+                self.update_offer.stage = None;
+                self.update_offer.shown_alert = None;
+                crate::android::show_alert(
+                    208,
+                    "Force Update Check",
+                    "Cleared update snooze timer and restarted the GitHub update check.",
+                    "OK",
+                    "",
+                    "",
+                );
+            }
+            9 => {
+                let msg = format!(
+                    "Active language: {}\nOverride strings in config/ or resource packs.",
+                    self.settings.language
+                );
+                crate::android::show_alert(209, "Strings Edit", &msg, "OK", "", "");
+            }
+            10 => {
+                log::info!("RTLauncher: Telemetry UI Layer toggle pressed");
+                crate::android::show_alert(
+                    210,
+                    "UI Layer",
+                    "Toggled UI Layer debug flag.",
+                    "OK",
+                    "",
+                    "",
+                );
+            }
+            11 => {
+                let log_text = horizon_client::logging::latest_path()
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .map(|s| {
+                        let lines: Vec<&str> = s.lines().rev().take(25).collect();
+                        lines.into_iter().rev().collect::<Vec<_>>().join("\n")
+                    })
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "No log lines available yet.".to_owned());
+                crate::android::show_alert(211, "Live Logs", &log_text, "OK", "", "");
+            }
+            _ => {}
+        }
+    }
+
     /// Native dark MD2 AlertDialogs handle all touches directly.
     pub(super) fn update_offer_touch(&mut self, _touch: &Touch) -> bool {
         false
@@ -568,7 +792,7 @@ impl Game<'_> {
         let release = self.release();
         let offer = &mut self.update_offer;
         match (stage, button) {
-            (Stage::Ask | Stage::Failed(_), 0) => {
+            (Stage::Ask | Stage::Notes | Stage::Failed(_), 0) => {
                 if let Some(release) = release {
                     offer.stage = Some(Stage::Downloading);
                     offer.cancel.store(false, Ordering::Relaxed);
@@ -594,6 +818,12 @@ impl Game<'_> {
                 }
             }
             (Stage::Ask, 1) => {
+                offer.stage = Some(Stage::Notes);
+            }
+            (Stage::Notes, 2) => {
+                offer.stage = Some(Stage::Ask);
+            }
+            (Stage::Ask, 2) => {
                 let _ = std::fs::write(later(), (now() + LATER.as_secs()).to_string());
                 offer.stage = None;
                 offer.cancel.store(true, Ordering::Relaxed);

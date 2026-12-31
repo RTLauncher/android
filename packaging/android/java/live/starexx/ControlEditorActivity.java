@@ -365,13 +365,17 @@ public final class ControlEditorActivity extends Activity {
     }
 
     private static String toHex(int color) {
-        return String.format(Locale.ROOT, "#%08X", color);
+        return String.format(Locale.ROOT, "0x%08X", color);
     }
 
     private static int parseHex(String text, int fallback) {
         if (text == null) return fallback;
         String s = text.trim();
-        if (s.startsWith("#")) s = s.substring(1);
+        if (s.startsWith("0x") || s.startsWith("0X")) {
+            s = s.substring(2);
+        } else if (s.startsWith("#")) {
+            s = s.substring(1);
+        }
         try {
             if (s.length() == 3) {
                 s = "FF" + s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1)
@@ -1164,10 +1168,10 @@ public final class ControlEditorActivity extends Activity {
         }));
 
         if (!hasImg) {
-            form.addView(makeNavRow("Background color  " + toHex(b.bgColor), new View.OnClickListener() {
+            form.addView(makeNavRow("Background Color: " + toHex(b.bgColor), new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showHexDialog("Background color (HEX)", b.bgColor, new ColorConsumer() {
+                    showHexDialog("Background Color (0x)", b.bgColor, new ColorConsumer() {
                         @Override public void accept(int c) {
                             b.bgColor = c;
                             openButtonSidebar(b);
@@ -1176,10 +1180,10 @@ public final class ControlEditorActivity extends Activity {
                     });
                 }
             }));
-            form.addView(makeNavRow("Stroke color  " + toHex(b.strokeColor), new View.OnClickListener() {
+            form.addView(makeNavRow("Stroke Color: " + toHex(b.strokeColor), new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showHexDialog("Stroke color (HEX)", b.strokeColor, new ColorConsumer() {
+                    showHexDialog("Stroke Color (0x)", b.strokeColor, new ColorConsumer() {
                         @Override public void accept(int c) {
                             b.strokeColor = c;
                             openButtonSidebar(b);
@@ -1366,10 +1370,10 @@ public final class ControlEditorActivity extends Activity {
         }));
 
         if (!hasImg) {
-            form.addView(makeNavRow("Background color  " + toHex(j.bgColor), new View.OnClickListener() {
+            form.addView(makeNavRow("Background Color: " + toHex(j.bgColor), new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showHexDialog("Background color (HEX)", j.bgColor, new ColorConsumer() {
+                    showHexDialog("Background Color (0x)", j.bgColor, new ColorConsumer() {
                         @Override public void accept(int c) {
                             j.bgColor = c;
                             openStickSidebar(j);
@@ -1378,10 +1382,10 @@ public final class ControlEditorActivity extends Activity {
                     });
                 }
             }));
-            form.addView(makeNavRow("Stroke color  " + toHex(j.strokeColor), new View.OnClickListener() {
+            form.addView(makeNavRow("Stroke Color: " + toHex(j.strokeColor), new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showHexDialog("Stroke color (HEX)", j.strokeColor, new ColorConsumer() {
+                    showHexDialog("Stroke Color (0x)", j.strokeColor, new ColorConsumer() {
                         @Override public void accept(int c) {
                             j.strokeColor = c;
                             openStickSidebar(j);

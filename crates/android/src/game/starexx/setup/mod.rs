@@ -338,7 +338,7 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
         Step::ConfirmDownload(total_bytes) => (
             "Download Game Files",
             format!(
-                "Minecraft 26.3 requires downloading {:.1} MB of game files from Mojang servers.",
+                "RTLauncher requires downloading {:.1} MB of game files from servers.",
                 *total_bytes as f64 / 1_000_000.0
             ),
             Some("Files are saved inside .minecraft and verified by hash.".into()),

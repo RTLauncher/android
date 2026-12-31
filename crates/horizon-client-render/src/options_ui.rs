@@ -2174,6 +2174,9 @@ pub(crate) enum Act {
     DiagnosticsOpen,
     DiagnosticsRecord,
     DiagnosticsGpu,
+    TelemetryTest(u8),
+    CycleSkinMode,
+    CycleCapeMode,
     OpenAccounts,
     PerfLab(u8),
     Calibrate(u8),
@@ -2418,6 +2421,7 @@ pub enum Event {
     DiagnosticsOpen,
     DiagnosticsRecord,
     DiagnosticsGpu,
+    TelemetryTest(u8),
     OpenAccounts,
     /// Dropped resource packs accepted on the confirmation screen.
     ImportPacks(Vec<std::path::PathBuf>),
@@ -2597,6 +2601,8 @@ pub struct OptionsUi {
     pub mods_note: Option<String>,
     /// The Mods screen (`Page::Mods`), made when the page opens.
     pub mods_screen: Option<crate::mods_screen::ModsScreen>,
+    pub accept_prerelease: bool,
+    pub ui_layer_debug: bool,
     /// Horizon's `packBrowser` extra: the pack screen's Add button.
     pub pack_browser: bool,
     /// Packs: the packs found and the selection the screen opens with.
@@ -2805,6 +2811,8 @@ impl Default for OptionsUi {
             mod_project: String::new(),
             mods_note: None,
             mods_screen: None,
+            accept_prerelease: false,
+            ui_layer_debug: false,
             pack_browser: false,
             pack_infos: Vec::new(),
             pack_selection: Vec::new(),
@@ -3392,10 +3400,16 @@ fn pairs(opts: &[Opt]) -> Vec<Row> {
         .collect()
 }
 /// Pack a slice of widgets two per row (`Row::Buttons`).
+/// Single buttons expand to full width (310 px); paired buttons stay 150 px each.
 fn flush_buttons(out: &mut Vec<Row>, buf: &mut Vec<Widget>) {
     let mut it = buf.drain(..);
-    while let Some(a) = it.next() {
-        out.push(Row::Buttons(a, it.next()));
+    while let Some(mut a) = it.next() {
+        let b = it.next().map(|mut w| {
+            w.w = 150.0;
+            w
+        });
+        a.w = if b.is_none() { 310.0 } else { 150.0 };
+        out.push(Row::Buttons(a, b));
     }
 }
 /// The focused text field as the on-screen keyboard's editor on Android mirrors it
@@ -4477,6 +4491,51 @@ impl OptionsUi {
                             Act::DiagnosticsGpu,
                         )),
                     ),
+                    Row::Heading("Tests & Tools".to_owned()),
+                    Row::Buttons(
+                        button(0.0, 0.0, 150.0, Text::literal("All App Screens Test"), Act::TelemetryTest(0)),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("All PopUps Test"), Act::TelemetryTest(1))),
+                    ),
+                    Row::Buttons(
+                        button(0.0, 0.0, 150.0, Text::literal("All URL Test"), Act::TelemetryTest(2)),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("All Data Tests"), Act::TelemetryTest(3))),
+                    ),
+                    Row::Buttons(
+                        button(0.0, 0.0, 150.0, Text::literal("All Functions Test"), Act::TelemetryTest(4)),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("Patch Notes"), Act::TelemetryTest(5))),
+                    ),
+                    Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal(if self.accept_prerelease {
+                                "Accept Pre-release: ON"
+                            } else {
+                                "Accept Pre-release: OFF"
+                            }),
+                            Act::TelemetryTest(6),
+                        ),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("App Details"), Act::TelemetryTest(7))),
+                    ),
+                    Row::Buttons(
+                        button(0.0, 0.0, 150.0, Text::literal("Force Update Check"), Act::TelemetryTest(8)),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("Strings Edit"), Act::TelemetryTest(9))),
+                    ),
+                    Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal(if self.ui_layer_debug {
+                                "UI Layer: ON"
+                            } else {
+                                "UI Layer: OFF"
+                            }),
+                            Act::TelemetryTest(10),
+                        ),
+                        Some(button(0.0, 0.0, 150.0, Text::literal("View Live Logs"), Act::TelemetryTest(11))),
+                    ),
                 ];
                 rows.extend(self.diagnostics_status.iter().cloned().map(Row::Paragraph));
                 if !self.perf_lab.is_empty() {
@@ -4658,12 +4717,17 @@ impl OptionsUi {
                     });
                 }
 
-                let model = if page.choice.slim { "Slim" } else { "Classic" };
+                let auto_rot = if self.skin.auto_rotate_since.is_some() {
+                    "YES"
+                } else {
+                    "NO"
+                };
+                let model_label = if page.choice.slim { "Slim" } else { "Default" };
                 let model = button(
                     0.0,
                     0.0,
                     150.0,
-                    Text::literal(format!("Model: {model}")),
+                    Text::literal(format!("Model: {model_label}")),
                     Act::SkinModel,
                 );
                 let model = if page.choice.file.is_some() {
@@ -4671,6 +4735,75 @@ impl OptionsUi {
                 } else {
                     inactive(model)
                 };
+                rows.push(Row::Buttons(
+                    button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal(format!("Auto-Rotate: {auto_rot}")),
+                        Act::AutoRotateWardrobe,
+                    ),
+                    Some(model),
+                ));
+                let skin_mode = if page.choice.file.is_some() {
+                    "Custom"
+                } else if page.elyby {
+                    "Ely.by"
+                } else {
+                    "Default"
+                };
+                let import_skin = button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Import Skin"),
+                    Act::PickSkin,
+                );
+                let import_skin = if skin_mode == "Custom" {
+                    import_skin
+                } else {
+                    inactive(import_skin)
+                };
+                rows.push(Row::Buttons(
+                    button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal(format!("Skin: {skin_mode}")),
+                        Act::CycleSkinMode,
+                    ),
+                    Some(import_skin),
+                ));
+                if self.wardrobe_enabled {
+                    use crate::own_skin::CapeChoice;
+                    let cape_mode = match &self.wardrobe_cape {
+                        CapeChoice::Account => "Account",
+                        CapeChoice::Local(_) => "Custom",
+                        CapeChoice::Hidden => "Hidden",
+                    };
+                    let import_cape = button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal("Import Cape"),
+                        Act::ImportCape,
+                    );
+                    let import_cape = if cape_mode == "Custom" {
+                        import_cape
+                    } else {
+                        inactive(import_cape)
+                    };
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal(format!("Capes: {cape_mode}")),
+                            Act::CycleCapeMode,
+                        ),
+                        Some(import_cape),
+                    ));
+                }
                 let pick = |file: Option<&str>, label: Text, width| {
                     button(
                         0.0,
@@ -4684,83 +4817,27 @@ impl OptionsUi {
                         Act::SelectSkin(file.map(str::to_owned)),
                     )
                 };
-                rows.push(Row::Buttons(
-                    pick(None, Text::literal(self.skin_default_name()), 150.0),
-                    Some(model),
-                ));
-                let elyby = |width: f32| {
-                    let on = if page.elyby { "ON" } else { "OFF" };
-                    button(
-                        0.0,
-                        0.0,
-                        width,
-                        Text::literal(format!("Ely.by Skins: {on}")),
-                        Act::ElyBySkins,
-                    )
-                };
-                if self.wardrobe_enabled {
-                    rows.push(Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            tr("starexx.wardrobe.import_skin"),
-                            Act::PickSkin,
-                        ),
-                        Some(button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            tr("starexx.wardrobe.import_cape"),
-                            Act::ImportCape,
-                        )),
-                    ));
-                    rows.push(Row::Buttons(elyby(310.0), None));
-                } else {
-                    rows.push(Row::Buttons(elyby(310.0), None));
-                }
-                if page.files.is_empty() {
+                if page.files.is_empty() && skin_mode == "Custom" {
                     rows.push(Row::Paragraph(lang::get("starexx.wardrobe.empty")));
                 }
-                for pair in page.files.chunks(2) {
-                    let card = |file: &String| {
-                        let name = self
-                            .wardrobe_skin_titles
-                            .get(file)
-                            .map_or(file.as_str(), String::as_str);
-                        let name = crate::own_skin::shown_name(name);
-                        pick(Some(file), Text::literal(clipped(name, 19)), 150.0)
-                    };
-                    rows.push(Row::Buttons(card(&pair[0]), pair.get(1).map(card)));
-                }
-                rows.extend(self.skin_cloud_rows());
-                if page.choice.file.is_some() {
-                    rows.push(Row::Paragraph(lang::get("starexx.wardrobe.local_skin")));
-                }
-                if page.elyby {
-                    rows.push(Row::Note(
-                        "Ely.by Skins: a player without a skin shows the one".into(),
-                    ));
-                    rows.push(Row::Note(
-                        "their name has on ely.by (yours too, on Default)".into(),
-                    ));
-                }
-                if self.wardrobe_enabled {
-                    let cape_items = self.cape_rows();
-                    // Place Account Cape / Hide Cape row right next to the top controls without a heading
-                    let mut top_insert = 0;
-                    for (idx, r) in rows.iter().enumerate() {
-                        if matches!(r, Row::Buttons(..)) {
-                            top_insert = idx + 1;
+                if skin_mode == "Custom" {
+                    for pair in page.files.chunks(2) {
+                        let card = |file: &String| {
+                            let name = self
+                                .wardrobe_skin_titles
+                                .get(file)
+                                .map_or(file.as_str(), String::as_str);
+                            let name = crate::own_skin::shown_name(name);
+                            pick(Some(file), Text::literal(clipped(name, 19)), 150.0)
+                        };
+                        let b = pair.get(1).map(card);
+                        let mut a = card(&pair[0]);
+                        if b.is_none() {
+                            a.w = 310.0;
                         }
+                        rows.push(Row::Buttons(a, b));
                     }
-                    if top_insert > 0 {
-                        let tail = rows.split_off(top_insert);
-                        rows.extend(cape_items);
-                        rows.extend(tail);
-                    } else {
-                        rows.extend(cape_items);
-                    }
+                    rows.extend(self.skin_cloud_rows());
                 }
                 rows
             }
@@ -4860,8 +4937,37 @@ impl OptionsUi {
             Page::Controls => {
                 let android = cfg!(target_os = "android");
                 let mut rows = Vec::new();
-                if android {
+                if android && horizon_extras() {
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            150.0,
+                            Text::literal("Extra Settings"),
+                            Act::Push(Page::Extras),
+                        ),
+                        Some(option_widget_with(
+                            s,
+                            &self.output,
+                            Opt::AndroidInputSelection,
+                            0.0,
+                            0.0,
+                            150.0,
+                        )),
+                    ));
+                } else if android {
                     rows.push(Row::Big(Opt::AndroidInputSelection));
+                } else if horizon_extras() {
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            310.0,
+                            Text::literal("Extra Settings"),
+                            Act::Push(Page::Extras),
+                        ),
+                        None,
+                    ));
                 }
                 rows.push(Row::Buttons(
                     button(
@@ -4933,18 +5039,6 @@ impl OptionsUi {
                             0.0,
                             150.0,
                         )),
-                    ));
-                }
-                if horizon_extras() {
-                    rows.push(Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            310.0,
-                            Text::literal("Extra Settings"),
-                            Act::Push(Page::Extras),
-                        ),
-                        None,
                     ));
                 }
                 self.filter_option_rows(rows)
@@ -5435,17 +5529,18 @@ impl OptionsUi {
                             group_out.push(Row::Note(lang::get(CALIBRATE_NOTE)));
                         }
                         Item::Horizon(H::PerfCalibrate) => {
+                            flush_buttons(&mut group_out, &mut group_widgets);
                             let mut b = button(
                                 0.0,
                                 0.0,
-                                150.0,
+                                310.0,
                                 Text::literal(lang::get("Calibrate...")),
                                 Act::Push(Page::PerfCalibration),
                             );
                             if item.blocked(s, &self.output).is_some() {
                                 b = inactive(b);
                             }
-                            group_widgets.push(b);
+                            group_out.push(Row::Buttons(b, None));
                         }
                         Item::Horizon(H::ShaderPacks) => {
                             group_widgets.push(button(
@@ -5466,17 +5561,25 @@ impl OptionsUi {
                             ));
                         }
                         Item::Horizon(H::HdrCalibrate) => {
+                            flush_buttons(&mut group_out, &mut group_widgets);
                             let mut b = button(
                                 0.0,
                                 0.0,
-                                150.0,
+                                310.0,
                                 item.label(s, &self.output),
                                 Act::GfxHdrCalibrate,
                             );
                             if item.blocked(s, &self.output).is_some() {
                                 b = inactive(b);
                             }
-                            group_widgets.push(b);
+                            group_out.push(Row::Buttons(b, None));
+                        }
+                        Item::Horizon(h @ (H::OpaqueIce | H::CacheCopperGolemStatues)) => {
+                            flush_buttons(&mut group_out, &mut group_widgets);
+                            group_out.push(Row::Buttons(
+                                option_widget_with(s, &self.output, Opt::Horizon(h), 0.0, 0.0, 310.0),
+                                None,
+                            ));
                         }
                         Item::Horizon(h) => {
                             group_widgets.push(option_widget_with(
@@ -7127,6 +7230,60 @@ impl OptionsUi {
                         Act::DiagnosticsOpen => events.push(Event::DiagnosticsOpen),
                         Act::DiagnosticsRecord => events.push(Event::DiagnosticsRecord),
                         Act::DiagnosticsGpu => events.push(Event::DiagnosticsGpu),
+                        Act::TelemetryTest(i) => {
+                            if *i == 6 {
+                                self.accept_prerelease = !self.accept_prerelease;
+                                self.relayout();
+                            } else if *i == 10 {
+                                self.ui_layer_debug = !self.ui_layer_debug;
+                                self.relayout();
+                            }
+                            events.push(Event::TelemetryTest(*i));
+                        }
+                        Act::CycleSkinMode => {
+                            let page = &mut self.skin;
+                            if page.choice.file.is_some() {
+                                // Custom -> Default
+                                page.choice.file = None;
+                                page.elyby = false;
+                                page.actions.push(SkinAction::Choice(page.choice.clone()));
+                                page.actions.push(SkinAction::ElyBy(false));
+                            } else if page.elyby {
+                                // Ely.by -> Custom
+                                let next_file = page.files.first().cloned();
+                                page.elyby = false;
+                                page.actions.push(SkinAction::ElyBy(false));
+                                if let Some(file) = next_file {
+                                    page.choice.file = Some(file);
+                                    page.actions.push(SkinAction::Choice(page.choice.clone()));
+                                } else {
+                                    page.actions.push(SkinAction::PickFile);
+                                }
+                            } else {
+                                // Default -> Ely.by
+                                page.elyby = true;
+                                page.choice.file = None;
+                                page.actions.push(SkinAction::ElyBy(true));
+                                page.actions.push(SkinAction::Choice(page.choice.clone()));
+                            }
+                            self.relayout();
+                        }
+                        Act::CycleCapeMode => {
+                            use crate::own_skin::CapeChoice;
+                            let next = match &self.wardrobe_cape {
+                                CapeChoice::Account => {
+                                    if let Some((file, _)) = self.wardrobe_capes.first() {
+                                        CapeChoice::Local(file.clone())
+                                    } else {
+                                        CapeChoice::Local(String::new())
+                                    }
+                                }
+                                CapeChoice::Local(_) => CapeChoice::Hidden,
+                                CapeChoice::Hidden => CapeChoice::Account,
+                            };
+                            self.select_cape(next);
+                            self.relayout();
+                        }
                         Act::OpenAccounts => events.push(Event::OpenAccounts),
                         Act::PerfLab(i) => events.push(Event::PerfLab(*i)),
                         Act::Calibrate(i) => events.push(Event::Calibrate(*i)),
@@ -8446,6 +8603,60 @@ impl OptionsUi {
                         Act::DiagnosticsOpen => events.push(Event::DiagnosticsOpen),
                         Act::DiagnosticsRecord => events.push(Event::DiagnosticsRecord),
                         Act::DiagnosticsGpu => events.push(Event::DiagnosticsGpu),
+                        Act::TelemetryTest(i) => {
+                            if i == 6 {
+                                self.accept_prerelease = !self.accept_prerelease;
+                                self.relayout();
+                            } else if i == 10 {
+                                self.ui_layer_debug = !self.ui_layer_debug;
+                                self.relayout();
+                            }
+                            events.push(Event::TelemetryTest(i));
+                        }
+                        Act::CycleSkinMode => {
+                            let page = &mut self.skin;
+                            if page.choice.file.is_some() {
+                                // Custom -> Default
+                                page.choice.file = None;
+                                page.elyby = false;
+                                page.actions.push(SkinAction::Choice(page.choice.clone()));
+                                page.actions.push(SkinAction::ElyBy(false));
+                            } else if page.elyby {
+                                // Ely.by -> Custom
+                                let next_file = page.files.first().cloned();
+                                page.elyby = false;
+                                page.actions.push(SkinAction::ElyBy(false));
+                                if let Some(file) = next_file {
+                                    page.choice.file = Some(file);
+                                    page.actions.push(SkinAction::Choice(page.choice.clone()));
+                                } else {
+                                    page.actions.push(SkinAction::PickFile);
+                                }
+                            } else {
+                                // Default -> Ely.by
+                                page.elyby = true;
+                                page.choice.file = None;
+                                page.actions.push(SkinAction::ElyBy(true));
+                                page.actions.push(SkinAction::Choice(page.choice.clone()));
+                            }
+                            self.relayout();
+                        }
+                        Act::CycleCapeMode => {
+                            use crate::own_skin::CapeChoice;
+                            let next = match &self.wardrobe_cape {
+                                CapeChoice::Account => {
+                                    if let Some((file, _)) = self.wardrobe_capes.first() {
+                                        CapeChoice::Local(file.clone())
+                                    } else {
+                                        CapeChoice::Local(String::new())
+                                    }
+                                }
+                                CapeChoice::Local(_) => CapeChoice::Hidden,
+                                CapeChoice::Hidden => CapeChoice::Account,
+                            };
+                            self.select_cape(next);
+                            self.relayout();
+                        }
                         Act::OpenAccounts => events.push(Event::OpenAccounts),
                         Act::PerfLab(i) => events.push(Event::PerfLab(i)),
                         Act::Calibrate(i) => events.push(Event::Calibrate(i)),

@@ -858,6 +858,20 @@ impl Loading {
                     !crate::performance::gpu_profile(),
                     &horizon_client::logging::private_home(),
                 ),
+                #[cfg(target_os = "android")]
+                Event::TelemetryTest(i) => {
+                    let _ = i;
+                    crate::android::show_alert(
+                        200 + i32::from(i),
+                        "Telemetry",
+                        "Open Telemetry in-game or from the main screen to run live checks.",
+                        "OK",
+                        "",
+                        "",
+                    );
+                }
+                #[cfg(not(target_os = "android"))]
+                Event::TelemetryTest(_) => {}
                 // No world debug list exists before Game construction, nor a renderer to test.
                 Event::DebugEntriesChanged | Event::PerfLab(_) | Event::Calibrate(_) => {}
                 Event::Changed => {

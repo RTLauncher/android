@@ -1,6 +1,7 @@
 # CLAUDE.md (RTLauncher)
 
 Read [`index.md`](index.md) and [`tree.md`](tree.md) first.
+Skill reference: [`AGENTS/vanilla-parity/SKILL.md`](vanilla-parity/SKILL.md).
 
 ## Quick Conventions
 - **App:** `RTLauncher` (`live.starexx`), version format `v0.1{major}{minor}{fix}` (no separator).

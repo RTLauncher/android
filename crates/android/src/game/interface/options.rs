@@ -489,6 +489,10 @@ impl Game<'_> {
                 }
                 Event::DiagnosticsRecord => self.toggle_diagnostic_recording(),
                 Event::DiagnosticsGpu => self.toggle_diagnostic_gpu(),
+                #[cfg(target_os = "android")]
+                Event::TelemetryTest(i) => self.run_telemetry_test(i),
+                #[cfg(not(target_os = "android"))]
+                Event::TelemetryTest(_) => {}
                 Event::PerfLab(i) => self.perf_lab_next(i),
                 Event::Calibrate(i) => self.perf_calibrate_button(i),
                 Event::ButtonClick => self.audio.play_button_click(),
