@@ -28,7 +28,7 @@ pub struct TouchUi {
     pub hub_visible: bool,
     pub more_button_visible: bool,
     /// Current world resolution scale (20..=100) shown on Quick Keys `Res` button.
-    pub resolution_scale: u32,
+    pub resolution_scale: Cell<u32>,
     /// Options' pauseOnLostFocus, as the game has it: the Recommended tab's "Pause in the
     /// Background" row.
     pub pause_in_background: bool,
@@ -106,7 +106,7 @@ impl Default for TouchUi {
             utility_offset_y: 0.,
             hub_visible: false,
             more_button_visible: false,
-            resolution_scale: 100,
+            resolution_scale: Cell::new(100),
             pause_in_background: true,
             expanded: false,
             floating_menu: false,
@@ -927,7 +927,7 @@ impl TouchUi {
             195.0 + self.utility_offset_y,
             60.0,
         );
-        let res_label = format!("Res: {}%", self.resolution_scale.clamp(20, 100));
+        let res_label = format!("Res: {}%", self.resolution_scale.get().clamp(20, 100));
         button(
             b,
             a,

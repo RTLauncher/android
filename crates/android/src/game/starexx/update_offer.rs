@@ -769,8 +769,12 @@ impl Game<'_> {
                 );
             }
             11 => {
-                let log_text = horizon_client::logging::latest_path()
-                    .and_then(|p| std::fs::read_to_string(p).ok())
+                let log_path = horizon_client::logging::logs_dir(
+                    &horizon_client::logging::game_home(),
+                )
+                .join("latest.log");
+                let log_text = std::fs::read_to_string(log_path)
+                    .ok()
                     .map(|s| {
                         let lines: Vec<&str> = s.lines().rev().take(25).collect();
                         lines.into_iter().rev().collect::<Vec<_>>().join("\n")

@@ -329,7 +329,10 @@ impl Game<'_> {
             b.width,
             self.mobile.ui.utility_offset_y,
         );
-        self.mobile.ui.resolution_scale = self.settings.horizon.resolution_scale.clamp(20, 100);
+        self.mobile
+            .ui
+            .resolution_scale
+            .set(self.settings.horizon.resolution_scale.clamp(20, 100));
         self.mobile.ui.draw(b, &self.gui.atlas, in_menu);
         area.finish(b);
         self.mobile.ui.draw_keyboard(b, &self.gui.atlas);
@@ -1452,7 +1455,7 @@ impl Game<'_> {
                             (cur.saturating_sub(10)).max(20)
                         };
                         self.settings.horizon.resolution_scale = next;
-                        self.mobile.ui.resolution_scale = next;
+                        self.mobile.ui.resolution_scale.set(next);
                         self.apply_settings();
                         self.settings.save(&Self::options_path());
                         self.android_touch_haptic(12);
