@@ -93,23 +93,6 @@ fn latest(url: &str, current: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
-fn accept_prerelease_file() -> PathBuf {
-    horizon_client::logging::private_home().join("accept-prerelease")
-}
-
-pub(in crate::game) fn accept_prerelease_enabled() -> bool {
-    std::fs::read_to_string(accept_prerelease_file())
-        .is_ok_and(|s| s.trim() == "1")
-}
-
-pub(in crate::game) fn set_accept_prerelease(enabled: bool) {
-    let path = accept_prerelease_file();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, if enabled { "1" } else { "0" });
-}
-
 /// Strips markdown formatting, the `Changes` heading, and the Mojang disclaimer footer.
 pub(in crate::game) fn strip_markdown_notes(raw: &str) -> String {
     let mut out = Vec::new();
@@ -148,18 +131,12 @@ pub(in crate::game) fn strip_markdown_notes(raw: &str) -> String {
 
 /// The newest RTLauncher release on GitHub, when it is newer than `current` and has its APK.
 fn check(current: &str) -> Result<Option<Release>, String> {
-    let include_pre = accept_prerelease_enabled();
     let mut found = Vec::new();
     let mut errors = Vec::new();
     for repository in releases::REPOSITORIES {
-        let result = if include_pre {
-            latest(&releases::releases_url(repository), current)
-                .map(|list| releases::update_in_list(&list, current, true))
-        } else {
-            latest(&releases::latest_url(repository), current)
-                .map(|release| releases::update_in(&release, current))
-        };
-        match result {
+        match latest(&releases::latest_url(repository), current)
+            .map(|release| releases::update_in(&release, current))
+        {
             Ok(update) => found.extend(update),
             Err(e) => errors.push(format!("{repository}: {e}")),
         }
@@ -630,162 +607,6 @@ impl Game<'_> {
 
     /// Update prompts and download progress use native dark MD2 AlertDialogs exclusively.
     pub(super) fn draw_update_offer(&self, _batch: &mut HudBatch) {}
-
-    /// Runs a Telemetry test action (id 0..=11) using dark MD2 AlertDialogs.
-    pub(in crate::game) fn run_telemetry_test(&mut self, id: u8) {
-        let ver = crate::android::app_version()
-            .map(|(v, _)| v)
-            .unwrap_or_else(|| "dev".to_owned());
-        match id {
-            0 => {
-                crate::android::show_alert(
-                    200,
-                    "All App Screens Test",
-                    "Options, Video, Display, Advanced, Shaders, Controls, Touch Controls, Controller, Skin Customization, Wardrobe, Mods, Accessibility, AI Agent, Extra Settings, Telemetry.",
-                    "OK",
-                    "",
-                    "",
-                );
-            }
-            1 => {
-                crate::android::show_alert(
-                    201,
-                    "All PopUps Test",
-                    "Dark MD2 AlertDialog test popup.\n\nPositive, Neutral, and Negative buttons wired cleanly.",
-                    "UPDATE",
-                    "PATCH NOTES",
-                    "NOT NOW",
-                );
-            }
-            2 => {
-                let urls = format!(
-                    "Repo: https://github.com/RTLauncher/android\nAPI: {}\nPre-release API: {}\nWebsite: https://starexx.live",
-                    releases::latest_url("RTLauncher/android"),
-                    releases::releases_url("RTLauncher/android")
-                );
-                crate::android::show_alert(202, "All URL Test", &urls, "OK", "", "");
-            }
-            3 => {
-                let home = horizon_client::logging::game_home();
-                let settings_ok = horizon_client::logging::settings_file(&home).is_file();
-                let controls_ok = horizon_client::logging::controls_dir(&home).is_dir();
-                let msg = format!(
-                    "Home: {}\nsettings.json: {}\nconfig/controls: {}\noptions.txt: {}",
-                    home.display(),
-                    if settings_ok { "OK" } else { "missing" },
-                    if controls_ok { "OK" } else { "missing" },
-                    if home.join("options.txt").is_file() { "OK" } else { "missing" }
-                );
-                crate::android::show_alert(203, "All Data Tests", &msg, "OK", "", "");
-            }
-            4 => {
-                let sample = strip_markdown_notes("### Changes\n- **Test** `item`\n\n---\nNot an official Minecraft product.");
-                let newer_ok = releases::newer("v0.1008", "0.1007");
-                let msg = format!(
-                    "strip_markdown_notes: {sample}\nreleases::newer(v0.1008, 0.1007): {newer_ok}\naccept_prerelease: {}",
-                    accept_prerelease_enabled()
-                );
-                crate::android::show_alert(204, "All Functions Test", &msg, "OK", "", "");
-            }
-            5 => {
-                if let Some(release) = self.release() {
-                    crate::android::show_alert(
-                        205,
-                        &release.title,
-                        &strip_markdown_notes(&release.body),
-                        "UPDATE",
-                        "",
-                        "CLOSE",
-                    );
-                } else {
-                    let sample = strip_markdown_notes(
-                        "### Changes\n- **Update Popup:** added Patch Notes button with automatic markdown trimming.\n- **Quick Keys:** added Custom HUD and Res toggle buttons.\n\n---\nNot an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
-                    );
-                    crate::android::show_alert(
-                        205,
-                        &format!("RTLauncher v{ver}"),
-                        &sample,
-                        "OK",
-                        "",
-                        "CLOSE",
-                    );
-                }
-            }
-            6 => {
-                let next = !accept_prerelease_enabled();
-                set_accept_prerelease(next);
-                crate::android::show_alert(
-                    206,
-                    "Accept Pre-release",
-                    if next {
-                        "Enabled: Update checks now include GitHub pre-releases."
-                    } else {
-                        "Disabled: Update checks only use latest stable releases."
-                    },
-                    "OK",
-                    "",
-                    "",
-                );
-            }
-            7 => {
-                let msg = format!(
-                    "App: RTLauncher\nVersion: {ver}\nABI: {}\nAccept Pre-release: {}",
-                    releases::process_abi(),
-                    if accept_prerelease_enabled() { "ON" } else { "OFF" }
-                );
-                crate::android::show_alert(207, "App Details", &msg, "OK", "", "");
-            }
-            8 => {
-                let _ = std::fs::remove_file(later());
-                self.update_offer.started = false;
-                self.update_offer.cancel.store(false, Ordering::Relaxed);
-                self.update_offer.stage = None;
-                self.update_offer.shown_alert = None;
-                crate::android::show_alert(
-                    208,
-                    "Force Update Check",
-                    "Cleared update snooze timer and restarted the GitHub update check.",
-                    "OK",
-                    "",
-                    "",
-                );
-            }
-            9 => {
-                let msg = format!(
-                    "Active language: {}\nOverride strings in config/ or resource packs.",
-                    self.settings.language
-                );
-                crate::android::show_alert(209, "Strings Edit", &msg, "OK", "", "");
-            }
-            10 => {
-                log::info!("RTLauncher: Telemetry UI Layer toggle pressed");
-                crate::android::show_alert(
-                    210,
-                    "UI Layer",
-                    "Toggled UI Layer debug flag.",
-                    "OK",
-                    "",
-                    "",
-                );
-            }
-            11 => {
-                let log_path = horizon_client::logging::logs_dir(
-                    &horizon_client::logging::game_home(),
-                )
-                .join("latest.log");
-                let log_text = std::fs::read_to_string(log_path)
-                    .ok()
-                    .map(|s| {
-                        let lines: Vec<&str> = s.lines().rev().take(25).collect();
-                        lines.into_iter().rev().collect::<Vec<_>>().join("\n")
-                    })
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "No log lines available yet.".to_owned());
-                crate::android::show_alert(211, "Live Logs", &log_text, "OK", "", "");
-            }
-            _ => {}
-        }
-    }
 
     /// Native dark MD2 AlertDialogs handle all touches directly.
     pub(super) fn update_offer_touch(&mut self, _touch: &Touch) -> bool {

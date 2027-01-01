@@ -16,11 +16,6 @@ pub fn latest_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/latest")
 }
 
-/// Recent releases (including pre-releases) when the user opts into pre-releases.
-pub fn releases_url(repository: &str) -> String {
-    format!("https://api.github.com/repos/{repository}/releases?per_page=10")
-}
-
 /// A repository's release of native mod builds (native-mods.yml publishes to it).
 pub fn native_builds_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/tags/native-builds")
@@ -148,18 +143,6 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
         title,
         body,
     })
-}
-
-/// Picks the newest eligible update from a GitHub releases array response.
-pub fn update_in_list(list: &serde_json::Value, current: &str, include_prerelease: bool) -> Option<Update> {
-    let arr = list.as_array()?;
-    let candidates = arr.iter().filter(|r| {
-        if r["draft"].as_bool().unwrap_or(false) {
-            return false;
-        }
-        include_prerelease || !r["prerelease"].as_bool().unwrap_or(false)
-    });
-    newest(candidates.filter_map(|r| update_in(r, current)))
 }
 
 /// The newest of the updates the repositories offer; the first of two of one version.

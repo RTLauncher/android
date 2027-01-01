@@ -620,6 +620,8 @@ impl OptionsUi {
                 | Page::ControlsOther
                 | Page::Controller
                 | Page::PadBinds
+                | Page::ControllerRadial
+                | Page::ControllerRadialPick
         ) {
             let mut search = self.settings_search.clone();
             if self.focus == Some(FocusId::Search) {

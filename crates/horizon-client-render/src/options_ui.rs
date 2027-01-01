@@ -2174,7 +2174,6 @@ pub(crate) enum Act {
     DiagnosticsOpen,
     DiagnosticsRecord,
     DiagnosticsGpu,
-    TelemetryTest(u8),
     CycleSkinMode,
     CycleCapeMode,
     OpenAccounts,
@@ -2240,8 +2239,9 @@ pub(crate) enum Act {
     TouchLayout,
     TouchCyclePreset,
     TouchResetVisibility,
-    /// Controller Settings: bind a gamepad action or reset all bindings.
+    /// Controller Settings: bind a gamepad action, reset one binding, or reset all bindings.
     PadBind(&'static str),
+    PadResetBind(&'static str),
     PadResetBinds,
     /// Vanilla Options rows for Controller Radial Menu, Action Picker, and Polytone Pack Options.
     RadialPageStep(bool),
@@ -2421,7 +2421,6 @@ pub enum Event {
     DiagnosticsOpen,
     DiagnosticsRecord,
     DiagnosticsGpu,
-    TelemetryTest(u8),
     OpenAccounts,
     /// Dropped resource packs accepted on the confirmation screen.
     ImportPacks(Vec<std::path::PathBuf>),
@@ -2601,8 +2600,6 @@ pub struct OptionsUi {
     pub mods_note: Option<String>,
     /// The Mods screen (`Page::Mods`), made when the page opens.
     pub mods_screen: Option<crate::mods_screen::ModsScreen>,
-    pub accept_prerelease: bool,
-    pub ui_layer_debug: bool,
     /// Horizon's `packBrowser` extra: the pack screen's Add button.
     pub pack_browser: bool,
     /// Packs: the packs found and the selection the screen opens with.
@@ -2811,8 +2808,6 @@ impl Default for OptionsUi {
             mod_project: String::new(),
             mods_note: None,
             mods_screen: None,
-            accept_prerelease: false,
-            ui_layer_debug: false,
             pack_browser: false,
             pack_infos: Vec::new(),
             pack_selection: Vec::new(),
@@ -3459,6 +3454,8 @@ impl OptionsUi {
                     | Page::ControlsOther
                     | Page::Controller
                     | Page::PadBinds
+                    | Page::ControllerRadial
+                    | Page::ControllerRadialPick
             )
     }
     /// Whether a text field shown now has the focus: the language and settings searches, the
@@ -4101,6 +4098,8 @@ impl OptionsUi {
                 | Page::ControlsOther
                 | Page::Controller
                 | Page::PadBinds
+                | Page::ControllerRadial
+                | Page::ControllerRadialPick
         ) {
             self.settings_search.set_value("");
             self.settings_search.focused = false;
@@ -4491,51 +4490,6 @@ impl OptionsUi {
                             Act::DiagnosticsGpu,
                         )),
                     ),
-                    Row::Heading("Tests & Tools".to_owned()),
-                    Row::Buttons(
-                        button(0.0, 0.0, 150.0, Text::literal("All App Screens Test"), Act::TelemetryTest(0)),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("All PopUps Test"), Act::TelemetryTest(1))),
-                    ),
-                    Row::Buttons(
-                        button(0.0, 0.0, 150.0, Text::literal("All URL Test"), Act::TelemetryTest(2)),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("All Data Tests"), Act::TelemetryTest(3))),
-                    ),
-                    Row::Buttons(
-                        button(0.0, 0.0, 150.0, Text::literal("All Functions Test"), Act::TelemetryTest(4)),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("Patch Notes"), Act::TelemetryTest(5))),
-                    ),
-                    Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            Text::literal(if self.accept_prerelease {
-                                "Accept Pre-release: ON"
-                            } else {
-                                "Accept Pre-release: OFF"
-                            }),
-                            Act::TelemetryTest(6),
-                        ),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("App Details"), Act::TelemetryTest(7))),
-                    ),
-                    Row::Buttons(
-                        button(0.0, 0.0, 150.0, Text::literal("Force Update Check"), Act::TelemetryTest(8)),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("Strings Edit"), Act::TelemetryTest(9))),
-                    ),
-                    Row::Buttons(
-                        button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            Text::literal(if self.ui_layer_debug {
-                                "UI Layer: ON"
-                            } else {
-                                "UI Layer: OFF"
-                            }),
-                            Act::TelemetryTest(10),
-                        ),
-                        Some(button(0.0, 0.0, 150.0, Text::literal("View Live Logs"), Act::TelemetryTest(11))),
-                    ),
                 ];
                 rows.extend(self.diagnostics_status.iter().cloned().map(Row::Paragraph));
                 if !self.perf_lab.is_empty() {
@@ -4847,9 +4801,7 @@ impl OptionsUi {
             Page::ShaderPacks => self.filter_option_rows(self.shader_packs_rows(s)),
             Page::ShaderOptions => self.filter_option_rows(self.shader_options_rows(s)),
             Page::Controller => self.filter_option_rows(self.controller_rows(s)),
-            Page::PadBinds => self.filter_option_rows(self.pad_binds_rows(s)),
-            Page::ControllerRadial => self.filter_option_rows(self.radial_vanilla_rows(s)),
-            Page::ControllerRadialPick => self.filter_option_rows(self.radial_pick_vanilla_rows(s)),
+            Page::PadBinds | Page::ControllerRadial | Page::ControllerRadialPick => Vec::new(),
             Page::PackOptions => self.filter_option_rows(self.pack_options_vanilla_rows(s)),
             Page::Sound => {
                 // SoundOptionsScreen, without Audio Device: Horizon opens the
@@ -5804,118 +5756,6 @@ impl OptionsUi {
         }
         rows
     }
-    /// Controller Radial Menu rendered with standard Vanilla Options widgets.
-    fn radial_vanilla_rows(&self, s: &Settings) -> Vec<Row> {
-        use crate::radial_editor::RadialRow;
-        use crate::settings_shell::{Screen as _, Value};
-        let pages = &s.controller.radial;
-        let page = pages.clamp(self.radial_page);
-        let sheets = self.radial.screen.sheets(s);
-        let mut rows = Vec::new();
-        let mut nav = Vec::new();
-        if pages.len() > 1 {
-            nav.push(button(
-                0.0,
-                0.0,
-                150.0,
-                Text::literal(format!("Prev Page ({}/{})", page + 1, pages.len())),
-                Act::RadialPageStep(true),
-            ));
-            nav.push(button(
-                0.0,
-                0.0,
-                150.0,
-                Text::literal(format!("Next Page ({}/{})", page + 1, pages.len())),
-                Act::RadialPageStep(false),
-            ));
-            flush_buttons(&mut rows, &mut nav);
-        }
-        if let Some(sheet) = sheets.get(page) {
-            for group in &sheet.groups {
-                if !group.name.is_empty() {
-                    rows.push(Row::SectionTitle(lang::get(group.name)));
-                }
-                let mut widgets = Vec::new();
-                for r in &group.rows {
-                    let widget = match (&r.id, &r.value) {
-                        (RadialRow::Opener, _) => {
-                            let label = if self.selected_pad_action == Some(crate::gamepad::RADIAL) {
-                                Text::literal("> ... <").with_color(text::YELLOW)
-                            } else {
-                                let g = crate::pad_glyph::Glyph::of(
-                                    crate::gamepad::GlyphOf::Bound(crate::gamepad::RADIAL),
-                                    &s.controller,
-                                    self.controller.screen.context.glyphs,
-                                )
-                                .map_or("Unbound", |g| g.label());
-                                Text::option_name_value(Text::literal(&r.name), Text::literal(g))
-                            };
-                            button(0.0, 0.0, 150.0, label, Act::PadBind(crate::gamepad::RADIAL))
-                        }
-                        (RadialRow::Slot(p, slot), Value::Choice(val)) => button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            Text::option_name_value(Text::literal(&r.name), Text::literal(val)),
-                            Act::RadialOpenPick(*p, *slot),
-                        ),
-                        (id, Value::Choice(val)) => button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            Text::option_name_value(Text::literal(&r.name), Text::literal(val)),
-                            Act::RadialRowPress(*id),
-                        ),
-                        (id, Value::Switch(on)) => button(
-                            0.0,
-                            0.0,
-                            150.0,
-                            Text::option_name_value(
-                                Text::literal(&r.name),
-                                Text::literal(if *on { "ON" } else { "OFF" }),
-                            ),
-                            Act::RadialRowPress(*id),
-                        ),
-                        (id, _) => {
-                            let w = button(0.0, 0.0, 150.0, Text::literal(&r.name), Act::RadialRowPress(*id));
-                            if !r.live { inactive(w) } else { w }
-                        }
-                    };
-                    widgets.push(widget);
-                }
-                flush_buttons(&mut rows, &mut widgets);
-            }
-        }
-        rows
-    }
-    /// Radial Menu slot action picker rendered with standard Vanilla Options widgets.
-    fn radial_pick_vanilla_rows(&self, s: &Settings) -> Vec<Row> {
-        use crate::radial_editor::PickRow;
-        use crate::settings_shell::Screen as _;
-        let mut rows = Vec::new();
-        for sheet in self.radial_pick.screen.sheets(s) {
-            for group in &sheet.groups {
-                if !group.name.is_empty() {
-                    rows.push(Row::SectionTitle(lang::get(group.name)));
-                }
-                let mut widgets = Vec::new();
-                for r in &group.rows {
-                    let PickRow::Pick(_) = r.id else {
-                        rows.push(Row::Note(r.name.clone()));
-                        continue;
-                    };
-                    let label = if matches!(r.value, crate::settings_shell::Value::Choice(_)) {
-                        Text::literal(format!("> {} <", r.name)).with_color(text::YELLOW)
-                    } else {
-                        Text::literal(&r.name)
-                    };
-                    widgets.push(button(0.0, 0.0, 150.0, label, Act::RadialPickPress(r.id)));
-                }
-                flush_buttons(&mut rows, &mut widgets);
-            }
-        }
-        rows
-    }
     /// Polytone Pack Options rendered with standard Vanilla Options widgets.
     fn pack_options_vanilla_rows(&self, s: &Settings) -> Vec<Row> {
         use crate::settings_shell::{Screen as _, Value};
@@ -5972,68 +5812,6 @@ impl OptionsUi {
                         }
                     };
                     widgets.push(widget);
-                }
-                flush_buttons(&mut rows, &mut widgets);
-            }
-        }
-        rows
-    }
-    /// Controller button bindings rendered with standard Options widgets (no APP-based UI shell).
-    fn pad_binds_rows(&self, s: &Settings) -> Vec<Row> {
-        use crate::controller_ui::{self, Item, Page as CPage};
-        use crate::gamepad::{self, GlyphOf};
-        use crate::pad_glyph::Glyph;
-        let mut rows = Vec::new();
-        let glyphs = self.controller.screen.context.glyphs;
-        for (cpage, groups) in controller_ui::rows() {
-            if cpage != CPage::Bindings {
-                continue;
-            }
-            rows.push(Row::SectionTitle(lang::get(cpage.name())));
-            for (group_name, settings) in groups {
-                let mut widgets = Vec::new();
-                for setting in settings {
-                    match setting.item {
-                        Item::Bind(action) => {
-                            let name = lang::get(gamepad::action_caption(action));
-                            let value = if self.selected_pad_action == Some(action) {
-                                Text::literal("> ... <").with_color(text::YELLOW)
-                            } else {
-                                let label = Glyph::of(GlyphOf::Bound(action), &s.controller, glyphs)
-                                    .map_or("Unbound", |g| g.label());
-                                Text::literal(label)
-                            };
-                            widgets.push(button(
-                                0.0,
-                                0.0,
-                                150.0,
-                                Text::option_name_value(Text::literal(name), value),
-                                Act::PadBind(action),
-                            ));
-                        }
-                        Item::Radial => {
-                            widgets.push(button(
-                                0.0,
-                                0.0,
-                                150.0,
-                                Text::literal("Radial Menu..."),
-                                Act::Push(Page::ControllerRadial),
-                            ));
-                        }
-                        Item::ResetBinds => {
-                            widgets.push(button(
-                                0.0,
-                                0.0,
-                                150.0,
-                                Text::literal("Reset All Bindings"),
-                                Act::PadResetBinds,
-                            ));
-                        }
-                        Item::Option(_) | Item::Info(_) => {}
-                    }
-                }
-                if !group_name.is_empty() && !widgets.is_empty() {
-                    rows.push(Row::Heading(lang::get(group_name)));
                 }
                 flush_buttons(&mut rows, &mut widgets);
             }
@@ -6731,6 +6509,8 @@ impl OptionsUi {
                     | Page::ControlsOther
                     | Page::Controller
                     | Page::PadBinds
+                    | Page::ControllerRadial
+                    | Page::ControllerRadialPick
             )
         {
             let search = &mut self.settings_search;
@@ -7161,6 +6941,13 @@ impl OptionsUi {
                         Act::PadBind(action) => {
                             self.selected_pad_action = Some(*action);
                         }
+                        Act::PadResetBind(action) => {
+                            s.controller.bind(
+                                *action,
+                                crate::gamepad::PadSettings::default_of(*action),
+                            );
+                            events.push(Event::Changed);
+                        }
                         Act::PadResetBinds => {
                             s.controller.reset_bindings();
                             events.push(Event::Changed);
@@ -7230,16 +7017,6 @@ impl OptionsUi {
                         Act::DiagnosticsOpen => events.push(Event::DiagnosticsOpen),
                         Act::DiagnosticsRecord => events.push(Event::DiagnosticsRecord),
                         Act::DiagnosticsGpu => events.push(Event::DiagnosticsGpu),
-                        Act::TelemetryTest(i) => {
-                            if *i == 6 {
-                                self.accept_prerelease = !self.accept_prerelease;
-                                self.relayout();
-                            } else if *i == 10 {
-                                self.ui_layer_debug = !self.ui_layer_debug;
-                                self.relayout();
-                            }
-                            events.push(Event::TelemetryTest(*i));
-                        }
                         Act::CycleSkinMode => {
                             let page = &mut self.skin;
                             if page.choice.file.is_some() {
@@ -8603,16 +8380,6 @@ impl OptionsUi {
                         Act::DiagnosticsOpen => events.push(Event::DiagnosticsOpen),
                         Act::DiagnosticsRecord => events.push(Event::DiagnosticsRecord),
                         Act::DiagnosticsGpu => events.push(Event::DiagnosticsGpu),
-                        Act::TelemetryTest(i) => {
-                            if i == 6 {
-                                self.accept_prerelease = !self.accept_prerelease;
-                                self.relayout();
-                            } else if i == 10 {
-                                self.ui_layer_debug = !self.ui_layer_debug;
-                                self.relayout();
-                            }
-                            events.push(Event::TelemetryTest(i));
-                        }
                         Act::CycleSkinMode => {
                             let page = &mut self.skin;
                             if page.choice.file.is_some() {
@@ -8691,6 +8458,7 @@ impl OptionsUi {
                         | Act::TouchCyclePreset
                         | Act::TouchResetVisibility
                         | Act::PadBind(_)
+                        | Act::PadResetBind(_)
                         | Act::PadResetBinds
                         | Act::RadialPageStep(_)
                         | Act::RadialOpenPick(..)

@@ -128,6 +128,8 @@ impl OptionsUi {
                 | Page::ControlsOther
                 | Page::Controller
                 | Page::PadBinds
+                | Page::ControllerRadial
+                | Page::ControllerRadialPick
         ) {
             self.settings_search.x = cx - 100.0;
             self.settings_search.y = 17.0;
@@ -563,6 +565,520 @@ impl OptionsUi {
                 ));
                 out.push(button(cx + 4.0, h - 27.0, 150.0, tr("gui.done"), Act::Done));
             }
+            Page::PadBinds => {
+                use crate::controller_ui::{self, Item, Page as CPage};
+                use crate::gamepad::{self, GlyphOf};
+                use crate::pad_glyph::Glyph;
+                top = 38.0;
+                out.push(Widget {
+                    x: 0.0,
+                    y: 4.0,
+                    w,
+                    h: 9.0,
+                    kind: WKind::Text {
+                        text: tr(Self::title(page)),
+                        color: u32::MAX,
+                        centered: true,
+                    },
+                    list: false,
+                    row: 0,
+                });
+                let query = self.settings_search.value.to_lowercase();
+                let glyphs = self.controller.screen.context.glyphs;
+                let row_left = cx - 170.0;
+                let scrollbar_x = row_left + 340.0 + 6.0 + 2.0;
+                let reset_x = scrollbar_x - 50.0 - 10.0;
+                let change_x = reset_x - 5.0 - 75.0;
+                let wide_x = scrollbar_x - 10.0 - 130.0;
+                let list_start = out.len();
+                let mut y = top + 2.0 - self.scroll;
+                for (cpage, groups) in controller_ui::rows() {
+                    if cpage != CPage::Bindings {
+                        continue;
+                    }
+                    for (group_name, settings) in groups {
+                        let visible: Vec<_> = settings
+                            .into_iter()
+                            .filter(|setting| match setting.item {
+                                Item::Bind(action) => {
+                                    query.is_empty()
+                                        || lang::get(gamepad::action_caption(action))
+                                            .to_lowercase()
+                                            .contains(&query)
+                                }
+                                Item::Radial => {
+                                    query.is_empty() || "radial menu".contains(&query)
+                                }
+                                Item::ResetBinds | Item::Option(_) | Item::Info(_) => false,
+                            })
+                            .collect();
+                        if visible.is_empty() {
+                            continue;
+                        }
+                        if !group_name.is_empty() {
+                            rows.begin(&out, y);
+                            let heading = Text::literal(lang::get(group_name)).with_style(&Style {
+                                bold: Some(true),
+                                underlined: Some(true),
+                                ..Style::default()
+                            });
+                            out.push(Widget {
+                                x: 0.0,
+                                y: y + 7.0,
+                                w,
+                                h: 9.0,
+                                kind: WKind::Text {
+                                    text: heading,
+                                    color: u32::MAX,
+                                    centered: true,
+                                },
+                                list: false,
+                                row: 0,
+                            });
+                            y += 20.0;
+                            rows.end(&mut out, y);
+                        }
+                        for setting in visible {
+                            rows.begin(&out, y);
+                            match setting.item {
+                                Item::Bind(action) => {
+                                    let name = lang::get(gamepad::action_caption(action));
+                                    out.push(Widget {
+                                        x: row_left + 2.0,
+                                        y: y + 6.0,
+                                        w: 200.0,
+                                        h: 9.0,
+                                        kind: WKind::Text {
+                                            text: Text::literal(name),
+                                            color: u32::MAX,
+                                            centered: false,
+                                        },
+                                        list: false,
+                                        row: 0,
+                                    });
+                                    let label =
+                                        Glyph::of(GlyphOf::Bound(action), &s.controller, glyphs)
+                                            .map_or("Unbound", |g| g.label());
+                                    let mut message = Text::literal(label);
+                                    let conflicts = s.controller.conflicts(action);
+                                    if conflicts {
+                                        message = Text::literal("[ ")
+                                            .append(message.with_color(text::WHITE))
+                                            .append(" ]")
+                                            .with_color(text::YELLOW);
+                                    }
+                                    if self.selected_pad_action == Some(action) {
+                                        message = Text::literal("> ")
+                                            .append(message.with_style(&Style {
+                                                color: Some(text::WHITE),
+                                                underlined: Some(true),
+                                                ..Style::default()
+                                            }))
+                                            .append(" <")
+                                            .with_color(text::YELLOW);
+                                    }
+                                    out.push(button(
+                                        change_x,
+                                        y,
+                                        75.0,
+                                        message,
+                                        Act::PadBind(action),
+                                    ));
+                                    if conflicts {
+                                        out.push(Widget {
+                                            x: change_x - 6.0,
+                                            y: y + 1.0,
+                                            w: 3.0,
+                                            h: 18.0,
+                                            kind: WKind::Text {
+                                                text: Text::empty(),
+                                                color: rgba(255, 255, 0, 255),
+                                                centered: false,
+                                            },
+                                            list: false,
+                                            row: 0,
+                                        });
+                                    }
+                                    let reset = button(
+                                        reset_x,
+                                        y,
+                                        50.0,
+                                        tr("controls.reset"),
+                                        Act::PadResetBind(action),
+                                    );
+                                    out.push(if s.controller.is_default(action) {
+                                        inactive(reset)
+                                    } else {
+                                        reset
+                                    });
+                                }
+                                Item::Radial => {
+                                    out.push(Widget {
+                                        x: row_left + 2.0,
+                                        y: y + 6.0,
+                                        w: 200.0,
+                                        h: 9.0,
+                                        kind: WKind::Text {
+                                            text: Text::literal("Radial Menu"),
+                                            color: u32::MAX,
+                                            centered: false,
+                                        },
+                                        list: false,
+                                        row: 0,
+                                    });
+                                    out.push(button(
+                                        wide_x,
+                                        y,
+                                        130.0,
+                                        Text::literal("Radial Menu..."),
+                                        Act::Push(Page::ControllerRadial),
+                                    ));
+                                }
+                                _ => {}
+                            }
+                            y += 20.0;
+                            rows.end(&mut out, y);
+                        }
+                    }
+                }
+                content = y + self.scroll - top + 2.0;
+                out[list_start..].iter_mut().for_each(|w| w.list = true);
+                out.push(button(
+                    cx - 154.0,
+                    h - 27.0,
+                    150.0,
+                    Text::literal("Reset All Bindings"),
+                    Act::PadResetBinds,
+                ));
+                out.push(button(cx + 4.0, h - 27.0, 150.0, tr("gui.done"), Act::Done));
+            }
+            Page::ControllerRadial => {
+                use crate::gamepad::GlyphOf;
+                use crate::pad_glyph::Glyph;
+                use crate::radial_editor::RadialRow;
+                use crate::settings_shell::{Screen as _, Value};
+                top = 38.0;
+                out.push(Widget {
+                    x: 0.0,
+                    y: 4.0,
+                    w,
+                    h: 9.0,
+                    kind: WKind::Text {
+                        text: tr(Self::title(page)),
+                        color: u32::MAX,
+                        centered: true,
+                    },
+                    list: false,
+                    row: 0,
+                });
+                let pages = &s.controller.radial;
+                let page_idx = pages.clamp(self.radial_page);
+                if pages.len() > 1 {
+                    top = 64.0;
+                    out.push(button(
+                        cx - 150.0,
+                        39.0,
+                        148.0,
+                        Text::literal(format!("Prev Page ({}/{})", page_idx + 1, pages.len())),
+                        Act::RadialPageStep(true),
+                    ));
+                    out.push(button(
+                        cx + 2.0,
+                        39.0,
+                        148.0,
+                        Text::literal(format!("Next Page ({}/{})", page_idx + 1, pages.len())),
+                        Act::RadialPageStep(false),
+                    ));
+                }
+                let query = self.settings_search.value.to_lowercase();
+                let glyphs = self.controller.screen.context.glyphs;
+                let sheets = self.radial.screen.sheets(s);
+                let row_left = cx - 170.0;
+                let scrollbar_x = row_left + 340.0 + 6.0 + 2.0;
+                let btn_x = scrollbar_x - 10.0 - 130.0;
+                let list_start = out.len();
+                let mut y = top + 2.0 - self.scroll;
+                if let Some(sheet) = sheets.get(page_idx) {
+                    for group in &sheet.groups {
+                        let visible: Vec<_> = group
+                            .rows
+                            .iter()
+                            .filter(|r| {
+                                if query.is_empty() {
+                                    return true;
+                                }
+                                if r.name.to_lowercase().contains(&query) {
+                                    return true;
+                                }
+                                match &r.value {
+                                    Value::Choice(val) => val.to_lowercase().contains(&query),
+                                    _ => false,
+                                }
+                            })
+                            .collect();
+                        if visible.is_empty() {
+                            continue;
+                        }
+                        if !group.name.is_empty() {
+                            rows.begin(&out, y);
+                            let heading = Text::literal(lang::get(group.name)).with_style(&Style {
+                                bold: Some(true),
+                                underlined: Some(true),
+                                ..Style::default()
+                            });
+                            out.push(Widget {
+                                x: 0.0,
+                                y: y + 7.0,
+                                w,
+                                h: 9.0,
+                                kind: WKind::Text {
+                                    text: heading,
+                                    color: u32::MAX,
+                                    centered: true,
+                                },
+                                list: false,
+                                row: 0,
+                            });
+                            y += 20.0;
+                            rows.end(&mut out, y);
+                        }
+                        for r in visible {
+                            rows.begin(&out, y);
+                            out.push(Widget {
+                                x: row_left + 2.0,
+                                y: y + 6.0,
+                                w: 200.0,
+                                h: 9.0,
+                                kind: WKind::Text {
+                                    text: Text::literal(&r.name),
+                                    color: u32::MAX,
+                                    centered: false,
+                                },
+                                list: false,
+                                row: 0,
+                            });
+                            match (&r.id, &r.value) {
+                                (RadialRow::Opener, _) => {
+                                    let g = Glyph::of(
+                                        GlyphOf::Bound(crate::gamepad::RADIAL),
+                                        &s.controller,
+                                        glyphs,
+                                    )
+                                    .map_or("Unbound", |g| g.label());
+                                    let mut message = Text::literal(g);
+                                    let conflicts =
+                                        s.controller.conflicts(crate::gamepad::RADIAL);
+                                    if conflicts {
+                                        message = Text::literal("[ ")
+                                            .append(message.with_color(text::WHITE))
+                                            .append(" ]")
+                                            .with_color(text::YELLOW);
+                                    }
+                                    if self.selected_pad_action == Some(crate::gamepad::RADIAL) {
+                                        message = Text::literal("> ")
+                                            .append(message.with_style(&Style {
+                                                color: Some(text::WHITE),
+                                                underlined: Some(true),
+                                                ..Style::default()
+                                            }))
+                                            .append(" <")
+                                            .with_color(text::YELLOW);
+                                    }
+                                    out.push(button(
+                                        btn_x,
+                                        y,
+                                        130.0,
+                                        message,
+                                        Act::PadBind(crate::gamepad::RADIAL),
+                                    ));
+                                    if conflicts {
+                                        out.push(Widget {
+                                            x: btn_x - 6.0,
+                                            y: y + 1.0,
+                                            w: 3.0,
+                                            h: 18.0,
+                                            kind: WKind::Text {
+                                                text: Text::empty(),
+                                                color: rgba(255, 255, 0, 255),
+                                                centered: false,
+                                            },
+                                            list: false,
+                                            row: 0,
+                                        });
+                                    }
+                                }
+                                (RadialRow::Slot(p, slot), Value::Choice(val)) => {
+                                    out.push(button(
+                                        btn_x,
+                                        y,
+                                        130.0,
+                                        Text::literal(val),
+                                        Act::RadialOpenPick(*p, *slot),
+                                    ));
+                                }
+                                (id, Value::Choice(val)) => {
+                                    out.push(button(
+                                        btn_x,
+                                        y,
+                                        130.0,
+                                        Text::literal(val),
+                                        Act::RadialRowPress(*id),
+                                    ));
+                                }
+                                (id, Value::Switch(on)) => {
+                                    out.push(button(
+                                        btn_x,
+                                        y,
+                                        130.0,
+                                        Text::literal(if *on { "ON" } else { "OFF" }),
+                                        Act::RadialRowPress(*id),
+                                    ));
+                                }
+                                (id, _) => {
+                                    let btn_label = match id {
+                                        RadialRow::Rename(_) => "Rename...",
+                                        RadialRow::NewPage => "New Page",
+                                        RadialRow::Delete(_) => "Delete",
+                                        RadialRow::Reset => "Reset",
+                                        _ => r.name.as_str(),
+                                    };
+                                    let w = button(
+                                        btn_x,
+                                        y,
+                                        130.0,
+                                        Text::literal(btn_label),
+                                        Act::RadialRowPress(*id),
+                                    );
+                                    out.push(if !r.live { inactive(w) } else { w });
+                                }
+                            }
+                            y += 20.0;
+                            rows.end(&mut out, y);
+                        }
+                    }
+                }
+                content = y + self.scroll - top + 2.0;
+                out[list_start..].iter_mut().for_each(|w| w.list = true);
+                out.push(done(h - 27.0));
+            }
+            Page::ControllerRadialPick => {
+                use crate::radial_editor::PickRow;
+                use crate::settings_shell::{Screen as _, Value};
+                top = 38.0;
+                out.push(Widget {
+                    x: 0.0,
+                    y: 4.0,
+                    w,
+                    h: 9.0,
+                    kind: WKind::Text {
+                        text: tr(Self::title(page)),
+                        color: u32::MAX,
+                        centered: true,
+                    },
+                    list: false,
+                    row: 0,
+                });
+                let query = self.settings_search.value.to_lowercase();
+                let row_left = cx - 170.0;
+                let scrollbar_x = row_left + 340.0 + 6.0 + 2.0;
+                let btn_x = scrollbar_x - 10.0 - 130.0;
+                let list_start = out.len();
+                let mut y = top + 2.0 - self.scroll;
+                for sheet in self.radial_pick.screen.sheets(s) {
+                    for group in &sheet.groups {
+                        let visible: Vec<_> = group
+                            .rows
+                            .iter()
+                            .filter(|r| {
+                                query.is_empty() || r.name.to_lowercase().contains(&query)
+                            })
+                            .collect();
+                        if visible.is_empty() {
+                            continue;
+                        }
+                        if !group.name.is_empty() {
+                            rows.begin(&out, y);
+                            let heading = Text::literal(lang::get(group.name)).with_style(&Style {
+                                bold: Some(true),
+                                underlined: Some(true),
+                                ..Style::default()
+                            });
+                            out.push(Widget {
+                                x: 0.0,
+                                y: y + 7.0,
+                                w,
+                                h: 9.0,
+                                kind: WKind::Text {
+                                    text: heading,
+                                    color: u32::MAX,
+                                    centered: true,
+                                },
+                                list: false,
+                                row: 0,
+                            });
+                            y += 20.0;
+                            rows.end(&mut out, y);
+                        }
+                        for r in visible {
+                            rows.begin(&out, y);
+                            if let PickRow::Pick(_) = r.id {
+                                out.push(Widget {
+                                    x: row_left + 2.0,
+                                    y: y + 6.0,
+                                    w: 200.0,
+                                    h: 9.0,
+                                    kind: WKind::Text {
+                                        text: Text::literal(&r.name),
+                                        color: u32::MAX,
+                                        centered: false,
+                                    },
+                                    list: false,
+                                    row: 0,
+                                });
+                                let message = if matches!(r.value, Value::Choice(_)) {
+                                    Text::literal("> ")
+                                        .append(Text::literal("Selected").with_style(&Style {
+                                            color: Some(text::WHITE),
+                                            underlined: Some(true),
+                                            ..Style::default()
+                                        }))
+                                        .append(" <")
+                                        .with_color(text::YELLOW)
+                                } else {
+                                    Text::literal("Select")
+                                };
+                                out.push(button(
+                                    btn_x,
+                                    y,
+                                    130.0,
+                                    message,
+                                    Act::RadialPickPress(r.id),
+                                ));
+                                y += 20.0;
+                            } else {
+                                out.push(Widget {
+                                    x: 0.0,
+                                    y: y + 4.0,
+                                    w,
+                                    h: 9.0,
+                                    kind: WKind::Text {
+                                        text: Text::literal(&r.name),
+                                        color: 0xFFA0A0A0,
+                                        centered: true,
+                                    },
+                                    list: false,
+                                    row: 0,
+                                });
+                                y += 16.0;
+                            }
+                            rows.end(&mut out, y);
+                        }
+                    }
+                }
+                content = y + self.scroll - top + 2.0;
+                out[list_start..].iter_mut().for_each(|w| w.list = true);
+                out.push(done(h - 27.0));
+            }
             Page::Language => {
                 top = 36.0;
                 bottom = h - 53.0;
@@ -661,7 +1177,6 @@ impl OptionsUi {
                         | Page::ControlsTouch
                         | Page::ControlsOther
                         | Page::Controller
-                        | Page::PadBinds
                 ) {
                     top = if page == Page::Video && s.horizon.api != s.startup_api {
                         50.0
@@ -696,7 +1211,6 @@ impl OptionsUi {
                             | Page::ControlsTouch
                             | Page::ControlsOther
                             | Page::Controller
-                            | Page::PadBinds
                     ) {
                         4.0
                     } else {
