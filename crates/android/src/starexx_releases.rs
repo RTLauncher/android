@@ -11,6 +11,9 @@
 /// The repositories, as GitHub's API names them, the organisation's first.
 pub const REPOSITORIES: [&str; 1] = ["RTLauncher/android"];
 
+/// Edge-cached Cloudflare Worker endpoint for RTLauncher/android releases (JSON array).
+pub const CDN_RELEASES_URL: &str = "https://cdn.starexx.live/releases";
+
 /// A repository's latest release, as GitHub's API serves it.
 pub fn latest_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/latest")
@@ -143,6 +146,15 @@ fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Optio
         title,
         body,
     })
+}
+
+/// The newest non-draft, non-prerelease update in a GitHub releases array (e.g. from `CDN_RELEASES_URL`).
+pub fn update_in_releases_list(list: &serde_json::Value, current: &str) -> Option<Update> {
+    let arr = list.as_array()?;
+    let candidates = arr.iter().filter(|r| {
+        !r["draft"].as_bool().unwrap_or(false) && !r["prerelease"].as_bool().unwrap_or(false)
+    });
+    newest(candidates.filter_map(|r| update_in(r, current)))
 }
 
 /// The newest of the updates the repositories offer; the first of two of one version.

@@ -130,7 +130,13 @@ pub(in crate::game) fn strip_markdown_notes(raw: &str) -> String {
 }
 
 /// The newest RTLauncher release on GitHub, when it is newer than `current` and has its APK.
+/// Tries the edge-cached `cdn.starexx.live/releases` endpoint first, then falls back to GitHub API.
 fn check(current: &str) -> Result<Option<Release>, String> {
+    if let Ok(list) = latest(releases::CDN_RELEASES_URL, current)
+        && list.is_array()
+    {
+        return Ok(releases::update_in_releases_list(&list, current));
+    }
     let mut found = Vec::new();
     let mut errors = Vec::new();
     for repository in releases::REPOSITORIES {
