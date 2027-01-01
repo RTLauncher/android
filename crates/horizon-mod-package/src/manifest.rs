@@ -462,7 +462,13 @@ impl Manifest {
                 }
             ))
         };
-        let m: Manifest = toml::from_str(text).map_err(|e| {
+        // Accept optional `[ported_from]` provenance metadata emitted by 26.3 content mods
+        // without changing `Manifest`'s struct fields.
+        let m: Manifest = match toml::from_str::<toml::Table>(text) {
+            Ok(mut table) if table.remove("ported_from").is_some() => table.try_into::<Manifest>(),
+            _ => toml::from_str::<Manifest>(text),
+        }
+        .map_err(|e| {
             // Serde knows the rejected field; this owning boundary supplies its provenance.
             if let Ok(table) = toml::from_str::<toml::Table>(text)
                 && let Some(rows) = table.get("inject").and_then(toml::Value::as_array)

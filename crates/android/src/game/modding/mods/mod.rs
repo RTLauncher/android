@@ -1723,7 +1723,7 @@ impl Game<'_> {
                             id: String::new(),
                             title: file.into_owned(),
                             description: String::new(),
-                            problem: Some("Made for another version: needs an update".to_owned()),
+                            problem: Some(format!("Cannot load mod: {e}")),
                             dev: false,
                             native: None,
                         };
