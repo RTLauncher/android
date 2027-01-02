@@ -465,7 +465,10 @@ impl Manifest {
         // Accept optional `[ported_from]` provenance metadata emitted by 26.3 content mods
         // without changing `Manifest`'s struct fields.
         let m: Manifest = match toml::from_str::<toml::Table>(text) {
-            Ok(mut table) if table.remove("ported_from").is_some() => table.try_into::<Manifest>(),
+            Ok(mut table) if table.contains_key("ported_from") => {
+                table.remove("ported_from");
+                table.try_into::<Manifest>()
+            }
             _ => toml::from_str::<Manifest>(text),
         }
         .map_err(|e| {
