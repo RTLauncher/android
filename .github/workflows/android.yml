@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Sign with the release key and publish a GitHub Release (all 4 ABIs)
+        description: Sign with the release key and publish a GitHub Release (all 4 ABIs unless arm64_only is checked)
         type: boolean
         default: false
       mark_prerelease:
@@ -200,7 +200,7 @@ jobs:
         if: ${{ !inputs.publish_preview }}
         run: |
           APK_VERSION=$(python3 -c 'import sys; sys.path.insert(0, "packaging/android"); import build_apk; print(build_apk.VERSION_NAME)')
-          python3 packaging/android/release_assets.py --version "v$APK_VERSION"
+          python3 packaging/android/release_assets.py --version "v$APK_VERSION" ${{ inputs.arm64_only && '--arm64-only' || '' }}
       - name: Build binary patch update from last release
         if: ${{ !inputs.publish_preview }}
         env:

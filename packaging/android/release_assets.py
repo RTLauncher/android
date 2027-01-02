@@ -24,8 +24,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "target/android")
+    parser.add_argument("--arm64-only", action="store_true")
     args = parser.parse_args()
+    abis = ("arm64-v8a",) if args.arm64_only else RELEASE_ABIS
     try:
-        prepare(args.output, args.version)
+        prepare(args.output, args.version, abis=abis)
     except ValueError as error:
         parser.exit(1, str(error) + "\n")
