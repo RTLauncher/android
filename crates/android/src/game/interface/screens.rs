@@ -350,7 +350,7 @@ impl Game<'_> {
             remote: self.external_server(),
             links: !self.server_links().is_empty(),
             additions: self.pause_screen_additions().is_some(),
-            mods_button: self.settings.touch.show_mods_button,
+            mods_button: self.settings.touch.show_mods_button.shows_in_pause(),
             rows: self.pause_rows().collect(),
         }
     }
@@ -358,7 +358,7 @@ impl Game<'_> {
         old.remote == self.external_server()
             && old.links == !self.server_links().is_empty()
             && old.additions == self.pause_screen_additions().is_some()
-            && old.mods_button == self.settings.touch.show_mods_button
+            && old.mods_button == self.settings.touch.show_mods_button.shows_in_pause()
             && self.pause_rows().eq(old.rows.iter().copied())
     }
     /// The pause menu's widgets for a `ScreenBuild` at `(w, h)`: the buttons

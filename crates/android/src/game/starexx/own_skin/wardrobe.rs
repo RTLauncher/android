@@ -378,6 +378,11 @@ impl Game<'_> {
             self.own_skin.wardrobe.picking = false;
             let notice = documents::poll();
             self.refresh_wardrobe();
+            if matches!(&self.own_skin.wardrobe.cape, CapeChoice::Local(id) if id.is_empty())
+                && let Some((first_id, _)) = self.ui.options.wardrobe_capes.first().cloned()
+            {
+                self.choose_own_cape(CapeChoice::Local(first_id));
+            }
             if let Some(notice) = notice
                 && (notice.text.starts_with("Import failed")
                     || notice.text == "Android document picker is unavailable")
@@ -484,6 +489,7 @@ impl Game<'_> {
             }
             CapeChoice::Account => account.or_else(|| self.account_cape_preview()),
             CapeChoice::Hidden => None,
+            CapeChoice::Local(id) if id.is_empty() => None,
             CapeChoice::Local(_) => {
                 if !self.own_skin.wardrobe.uploaded || !self.show_skin(LOCAL_CAPE) {
                     let image = self.own_skin.wardrobe.cape_image.clone()?;
@@ -522,6 +528,9 @@ impl Game<'_> {
         let CapeChoice::Local(id) = choice else {
             return Ok(None);
         };
+        if id.is_empty() {
+            return Ok(None);
+        }
         let path = Library::image(&Self::wardrobe_root(), id)?;
         Self::decode_cape(&path).map(Some)
     }

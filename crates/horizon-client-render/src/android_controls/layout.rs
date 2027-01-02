@@ -238,6 +238,65 @@ impl JoystickStyle {
     }
 }
 
+/// Where the Mods button is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModsButtonMode {
+    #[default]
+    PauseMenu,
+    TitleScreen,
+    Both,
+    Hidden,
+}
+
+impl ModsButtonMode {
+    pub fn shows_in_pause(self) -> bool {
+        matches!(self, Self::PauseMenu | Self::Both)
+    }
+    pub fn shows_in_title(self) -> bool {
+        matches!(self, Self::TitleScreen | Self::Both)
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::PauseMenu => Self::TitleScreen,
+            Self::TitleScreen => Self::Both,
+            Self::Both => Self::Hidden,
+            Self::Hidden => Self::PauseMenu,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PauseMenu => "Pause Menu",
+            Self::TitleScreen => "Title Screen",
+            Self::Both => "Both",
+            Self::Hidden => "Hidden",
+        }
+    }
+}
+
+fn deserialize_mods_button_mode<'de, D>(deserializer: D) -> Result<ModsButtonMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Bool(bool),
+        Str(String),
+    }
+    match Raw::deserialize(deserializer)? {
+        Raw::Bool(true) => Ok(ModsButtonMode::PauseMenu),
+        Raw::Bool(false) => Ok(ModsButtonMode::Hidden),
+        Raw::Str(s) => match s.as_str() {
+            "pause_menu" | "pause" => Ok(ModsButtonMode::PauseMenu),
+            "title_screen" | "title" => Ok(ModsButtonMode::TitleScreen),
+            "both" => Ok(ModsButtonMode::Both),
+            "hidden" | "off" => Ok(ModsButtonMode::Hidden),
+            _ => Ok(ModsButtonMode::PauseMenu),
+        },
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -532,8 +591,8 @@ pub struct Settings {
     pub ui_vibrate: bool,
     #[serde(default)]
     pub show_control_hub: bool,
-    #[serde(default = "default_true")]
-    pub show_mods_button: bool,
+    #[serde(default, deserialize_with = "deserialize_mods_button_mode")]
+    pub show_mods_button: ModsButtonMode,
     /// The controls and the chat keep out of the camera cutout's strip (#166).
     #[serde(default = "default_true")]
     pub avoid_cutout: bool,
@@ -693,7 +752,7 @@ impl Default for Settings {
             vibrate: true,
             ui_vibrate: false,
             show_control_hub: false,
-            show_mods_button: true,
+            show_mods_button: ModsButtonMode::PauseMenu,
             avoid_cutout: true,
             button_visibility: [0; 14],
             horizontal_margin: 0.0,

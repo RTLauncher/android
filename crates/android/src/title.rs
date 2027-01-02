@@ -498,6 +498,8 @@ pub struct Title {
     preparing: bool,
     /// The confirm screen's Back: the Data Packs screen reopens.
     reopen_data_packs: bool,
+    /// Whether the main menu icon row includes the Mods icon.
+    pub show_mods_icon: bool,
 }
 pub(crate) struct Button {
     x: f32,
@@ -906,6 +908,7 @@ impl Title {
             confirm_experiments: RefCell::new(None),
             preparing: false,
             reopen_data_packs: false,
+            show_mods_icon: false,
         }
     }
     /// Retain additional repository sources across world-creation screens.

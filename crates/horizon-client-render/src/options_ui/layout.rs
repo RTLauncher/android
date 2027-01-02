@@ -22,13 +22,8 @@ impl OptionsLayout {
 }
 impl OptionsUi {
     /// The preview and the options list share the available width.
-    pub(super) fn wardrobe_columns(&self, width: f32) -> Option<(f32, f32, f32)> {
-        if self.page() != Page::Wardrobe || !self.wardrobe_enabled {
-            return None;
-        }
-        let total = (width - 26.0).min(480.0);
-        let preview = (total * 0.33).floor();
-        Some(((width - total) / 2.0, preview, total - preview - 12.0))
+    pub(super) fn wardrobe_columns(&self, _width: f32) -> Option<(f32, f32, f32)> {
+        None
     }
 
     pub fn wardrobe_preview_rect(&self, width: f32, height: f32) -> Option<[f32; 4]> {
@@ -1458,9 +1453,6 @@ impl OptionsUi {
                     // Mods page removed.
                     Page::NativeGame => None,
                     Page::Skin if self.skin_page => {
-                        Some(("Wardrobe", Act::Push(Page::Wardrobe)))
-                    }
-                    Page::Wardrobe if self.skin_page => {
                         Some(("Open Skin Folder", Act::OpenSkinFolder))
                     }
                     _ => None,
@@ -1471,7 +1463,7 @@ impl OptionsUi {
                 } else {
                     "gui.done"
                 };
-                if page == Page::Wardrobe && self.wardrobe_saving() {
+                if page == Page::Skin && self.wardrobe_saving() {
                     out.push(inactive(done(h - 27.0)));
                 } else if wardrobe_pending && self.wardrobe_sync_failed {
                     out.push(button(

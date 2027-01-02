@@ -68,9 +68,9 @@ impl Title {
                     .does(crate::widgets::Action::Exit),
                 ];
                 // CommonButtons' icon buttons; Horizon's Join a Friend (an
-                // invite code) sits behind vanilla's Friends button. Starexx keeps its Mods in
-                // Options > Mods (the switches and Compile), as in 0.8.0: three icons, centred.
-                for (i, (key, plain, id, icon)) in [
+                // invite code) sits behind vanilla's Friends button. Mods icon
+                // is shown when configured for Title Screen or Both.
+                let mut icons: Vec<(&str, &str, u8, &str)> = vec![
                     ("gui.friends.open", "Friends", 5, "friends/friends"),
                     ("options.language", "Language...", 6, "icon/language"),
                     (
@@ -79,12 +79,14 @@ impl Title {
                         7,
                         "icon/accessibility",
                     ),
-                ]
-                .into_iter()
-                .enumerate()
-                {
+                ];
+                if self.show_mods_icon {
+                    icons.push(("horizon.pages.mods", "Mods...", 9, "icon/mods"));
+                }
+                let row_start = cx - (icons.len() as f32 * 24.0 - 4.0) / 2.0;
+                for (i, (key, plain, id, icon)) in icons.into_iter().enumerate() {
                     let mut button = b(
-                        cx - 34.0 + i as f32 * 24.0,
+                        row_start + i as f32 * 24.0,
                         y + 72.0,
                         20.0,
                         &lang::get_or(key, plain),

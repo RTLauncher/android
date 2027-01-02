@@ -651,19 +651,6 @@ impl OptionsUi {
             }
             self.settings_search = search;
         }
-        if self.page() == Page::Wardrobe && self.skin_page && self.profile_name.is_none() {
-            let mut name = self.skin.name.clone();
-            if name.y >= top && name.y + name.height <= bottom {
-                // Red while what is typed is no name, which leaving the box refuses.
-                name.text_color = if crate::offline_name::is_valid_choice(&name.value) {
-                    rgba(224, 224, 224, 255)
-                } else {
-                    rgba(255, 85, 85, 255)
-                };
-                name.draw(batch, atlas, None);
-            }
-            self.skin.name = name;
-        }
         if matches!(self.page(), Page::CustomButton(_)) {
             let mut field = self.custom_send.clone();
             if field.y >= top && field.y + field.height <= bottom {

@@ -471,6 +471,9 @@ impl Game<'_> {
         self.handle_option_events(events)
     }
     pub(super) fn handle_option_events(&mut self, events: Vec<Event>) -> Result<()> {
+        if let Some(title) = &mut self.title {
+            title.show_mods_icon = self.settings.touch.show_mods_button.shows_in_title();
+        }
         for e in events {
             match e {
                 Event::DiagnosticsExport => self.export_diagnostics(),

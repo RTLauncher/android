@@ -129,6 +129,7 @@ impl StartupMenu {
             );
             title.last_server = settings.file.string("lastServer");
             title.skip_multiplayer_warning = settings.file.bool("skipMultiplayerWarning");
+            title.show_mods_icon = settings.touch.show_mods_button.shows_in_title();
             // Gui.addInitialScreens: the accessibility onboarding comes first. Not on Android,
             // which has no narrator, and whose players' options all still ask for it.
             if !cfg!(target_os = "android") && settings.file.bool("onboardAccessibility") {
@@ -1792,6 +1793,7 @@ impl Loading {
                 Some(Ok(loaded)) => Some(&*loaded.pack.item_renderer),
                 _ => None,
             };
+            title.show_mods_icon = self.settings.touch.show_mods_button.shows_in_title();
             title.draw_with_items(
                 &gui.atlas,
                 items,

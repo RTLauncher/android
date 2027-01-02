@@ -7,6 +7,7 @@ impl Game<'_> {
     ) {
         title.set_additional_data_packs(self.pack.additional_data.clone());
         title.set_preset_data_source(self.pack.data_changes.clone());
+        title.show_mods_icon = self.settings.touch.show_mods_button.shows_in_title();
         if !self.screen_hooks_heard() {
             self.screen_state.build.reopened();
             self.title = Some(title);
