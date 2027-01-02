@@ -2075,6 +2075,9 @@ impl Settings {
             let prev_mcpe = self.active_mcpe_preset.clone();
             let prev_classic = self.active_classic_preset.clone();
             let prev_floating = self.floating_menu_pos;
+            let prev_quick_keys = self.quick_keys_pos;
+            let prev_vm_pos = self.virtual_mouse_pos;
+            let prev_vm_icon = self.virtual_mouse_icon.clone();
             let prev_invert_y = self.invert_y;
             let prev_vm_enabled = self.virtual_mouse_enabled;
             let keyboard_button = self.keyboard_button;
