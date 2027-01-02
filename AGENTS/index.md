@@ -15,6 +15,7 @@ Start here before editing the repository.
 - [`GEMINI.md`](GEMINI.md) — concise rules for Gemini / Antigravity agents
 - [`../README.md`](../README.md) — user-facing overview, requirements, build command, and credits/license
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — contributor guidelines, device testing, and licensing rules
+- Shared config, controls, branding, and conventions live in [`RTLauncher/shared`](https://github.com/RTLauncher/shared) (`config/rtlauncher.json`, `controls/default.json`, `agents/conventions.md`).
 
 ## Where Things Live
 | Area | Path | Notes |
@@ -32,7 +33,7 @@ Start here before editing the repository.
 | Android Java UI | `packaging/android/java/live/starexx/` | `MainActivity`, `GameActivity`, `LauncherActivity`, `ControlEditorActivity`, `ControlsOverlayView`, `Md2Dialog`, `TelemetryActivity`, etc. |
 | APK builder | `packaging/android/build_apk.py` | Sets `APPLICATION_ID`, `LAUNCHER_NAME`, `LABEL`, `VERSION_NAME`, `VERSION_CODE`. |
 | CI & Releases | `.github/workflows/android.yml` | Manual-only (`workflow_dispatch`) build for all 4 ABIs; publishes releases on `v*` tags or when `publish_release` is enabled using the `release` environment signing secrets. |
-| Default touch layout | `controls/default.json` | Fetched on first launch or via Control Editor "Fetch default". |
+| Default touch layout | `controls/default.json` | Canonical copy is `RTLauncher/shared/controls/default.json` (fetched by Control Editor); this mirror stays for already-installed `v0.1006` builds. |
 
 ## Hard Rules
 - **Never commit** keystores, signing passwords, or Mojang game files/assets/jars.

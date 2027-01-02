@@ -659,7 +659,7 @@ public final class ControlEditorActivity extends Activity {
 
     private boolean drawerOnRight = true;
 
-    private static final String CONTROLS_API_URL = "https://api.github.com/repos/RTLauncher/android/contents/controls";
+    private static final String CONTROLS_API_URL = "https://api.github.com/repos/RTLauncher/shared/contents/controls";
 
     private static boolean isSafeJsonName(String name) {
         return name != null
