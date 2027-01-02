@@ -622,6 +622,15 @@ pub struct Settings {
     pub joystick_style: JoystickStyle,
     #[serde(default = "default_floating_pos")]
     pub floating_menu_pos: [f32; 2],
+    /// Normalized `[x, y]` anchor for the draggable Quick Keys `"..."` button (`0.0..=1.0`).
+    #[serde(default = "default_quick_keys_pos")]
+    pub quick_keys_pos: [f32; 2],
+    /// Normalized `[x, y]` saved position for the virtual mouse cursor (`0.0..=1.0`).
+    #[serde(default = "default_virtual_mouse_pos")]
+    pub virtual_mouse_pos: [f32; 2],
+    /// Optional custom cursor filename inside `config/cursor/` (`.png` or `.svg`).
+    #[serde(default)]
+    pub virtual_mouse_icon: String,
     #[serde(default)]
     pub snap_to_grid: bool,
     #[serde(default)]
@@ -649,6 +658,28 @@ fn default_feedback_enabled() -> bool {
 }
 fn default_floating_pos() -> [f32; 2] {
     [0.44, 0.05]
+}
+fn default_quick_keys_pos() -> [f32; 2] {
+    [0.006, 0.01]
+}
+fn default_virtual_mouse_pos() -> [f32; 2] {
+    [0.5, 0.5]
+}
+fn sanitize_cursor_icon_name(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains(['/', '\\'])
+    {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.ends_with(".png") || lower.ends_with(".svg") {
+        trimmed.to_owned()
+    } else {
+        String::new()
+    }
 }
 fn default_pointer_scale() -> f32 {
     1.0
@@ -768,6 +799,9 @@ impl Default for Settings {
             control_style: ControlStyle::Mcpe,
             joystick_style: JoystickStyle::default(),
             floating_menu_pos: default_floating_pos(),
+            quick_keys_pos: default_quick_keys_pos(),
+            virtual_mouse_pos: default_virtual_mouse_pos(),
+            virtual_mouse_icon: String::new(),
             snap_to_grid: false,
             control_labels: std::collections::BTreeMap::new(),
             layouts,
@@ -832,9 +866,36 @@ impl Settings {
         crate::logging::controls_dir(game_home)
     }
 
-    /// Legacy touch control settings file path (read-only fallback; new saves go to `config/settings.json`).
+    /// Legacy touch control settings file path (read-only fallback; new saves go to `config/settings.yml`).
     pub fn touch_config_file(game_home: &std::path::Path) -> std::path::PathBuf {
         crate::logging::controls_dir(game_home).join("touch.json")
+    }
+
+    /// Serializes only runtime touch preferences for `config/settings.yml`, omitting
+    /// preset metadata and per-button layout arrays (which live in `config/controls/`).
+    pub fn to_preferences_value(&self) -> serde_json::Value {
+        let mut val = serde_json::to_value(self).unwrap_or_else(|_| serde_json::json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            for layout_key in [
+                "custom_buttons",
+                "button_visibility",
+                "control_labels",
+                "layouts",
+                "preset_id",
+                "preset_name",
+                "preset_description",
+                "active_profile",
+                "default_profile",
+                "active_mcpe_preset",
+                "active_classic_preset",
+                "joystick_style",
+                "floating_menu_pos",
+                "snap_to_grid",
+            ] {
+                obj.remove(layout_key);
+            }
+        }
+        val
     }
 
     /// Returns true if this configuration represents the protected Default preset of its system.
@@ -853,11 +914,12 @@ impl Settings {
 
     pub fn load_home(game_home: &std::path::Path) -> Self {
         let settings_path = crate::logging::settings_file(game_home);
-        if let Some(mut s) = std::fs::read_to_string(&settings_path)
+        let legacy_json = crate::logging::legacy_settings_json_file(game_home);
+        if let Some(raw) = std::fs::read_to_string(&settings_path)
             .ok()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-            .and_then(|doc| doc.get("touch").cloned())
-            .and_then(|val| serde_json::from_value::<Self>(val).ok())
+            .or_else(|| std::fs::read_to_string(&legacy_json).ok())
+            && let Some(val) = crate::settings_yaml::parse_yaml(&raw).get("touch").cloned()
+            && let Ok(mut s) = serde_json::from_value::<Self>(val)
         {
             s.sanitize();
             if s.control_style == ControlStyle::Classic && s.custom_buttons.is_empty() {
@@ -879,10 +941,12 @@ impl Settings {
             Self::load_from(&crate::logging::home_of(game_home).join("horizon-touch.json"))
         }
     }
-    /// Saves active touch settings into `config/settings.json` under `"touch"`,
-    /// preserving any existing keys without creating a separate `touch.json`.
+    /// Saves active touch preferences into `config/settings.yml` under `touch:`,
+    /// preserving any existing sections without creating a separate `touch.json`
+    /// or dumping full button layout arrays into settings.
     pub fn save_home(&self, game_home: &std::path::Path) -> std::io::Result<()> {
         let path = crate::logging::settings_file(game_home);
+        let legacy_json = crate::logging::legacy_settings_json_file(game_home);
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -890,12 +954,14 @@ impl Settings {
         }
         let mut doc = std::fs::read_to_string(&path)
             .ok()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .or_else(|| std::fs::read_to_string(&legacy_json).ok())
+            .map(|s| crate::settings_yaml::parse_yaml(&s))
             .filter(|v| v.is_object())
             .unwrap_or_else(|| serde_json::json!({}));
-        doc["touch"] = serde_json::to_value(self)?;
-        let temp = path.with_extension("json.tmp");
-        std::fs::write(&temp, serde_json::to_vec_pretty(&doc)?)?;
+        doc["touch"] = self.to_preferences_value();
+        let yaml = crate::settings_yaml::to_yaml(&doc);
+        let temp = path.with_extension("yml.tmp");
+        std::fs::write(&temp, yaml)?;
         std::fs::rename(temp, path)
     }
     pub fn load() -> Self {
@@ -1126,6 +1192,23 @@ impl Settings {
                 def
             };
         }
+        for (i, v) in self.quick_keys_pos.iter_mut().enumerate() {
+            let def = default_quick_keys_pos()[i];
+            *v = if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                def
+            };
+        }
+        for (i, v) in self.virtual_mouse_pos.iter_mut().enumerate() {
+            let def = default_virtual_mouse_pos()[i];
+            *v = if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                def
+            };
+        }
+        self.virtual_mouse_icon = sanitize_cursor_icon_name(&self.virtual_mouse_icon);
         for p in self.layouts.iter_mut().flatten() {
             p.sanitize();
         }
@@ -1235,10 +1318,7 @@ impl Settings {
         Self::ensure_system_storage(game_home, style);
         let clean = Self::sanitize_profile_name(id);
         if clean == "default" {
-            let def = Self::default_for_style(style);
-            let default_path = Self::system_dir(game_home, style).join("default.json");
-            let _ = def.save_to(&default_path);
-            return def;
+            return Self::default_for_style(style);
         }
         let candidate = Self::system_dir(game_home, style).join(format!("{clean}.json"));
         if candidate.is_file() {
@@ -1433,6 +1513,9 @@ impl Settings {
         let prev_mcpe = self.active_mcpe_preset.clone();
         let prev_classic = self.active_classic_preset.clone();
         let prev_floating = self.floating_menu_pos;
+        let prev_quick_keys = self.quick_keys_pos;
+        let prev_vm_pos = self.virtual_mouse_pos;
+        let prev_vm_icon = self.virtual_mouse_icon.clone();
         let prev_invert_y = self.invert_y;
         let prev_vm_enabled = self.virtual_mouse_enabled;
         let prev_vm_sens = self.virtual_mouse_sensitivity;
@@ -1456,6 +1539,9 @@ impl Settings {
             prev_classic
         };
         loaded.floating_menu_pos = prev_floating;
+        loaded.quick_keys_pos = prev_quick_keys;
+        loaded.virtual_mouse_pos = prev_vm_pos;
+        loaded.virtual_mouse_icon = prev_vm_icon;
         loaded.invert_y = prev_invert_y;
         loaded.virtual_mouse_enabled = prev_vm_enabled;
         loaded.keyboard_button = self.keyboard_button;
@@ -1497,6 +1583,9 @@ impl Settings {
         let prev_mcpe = self.active_mcpe_preset.clone();
         let prev_classic = self.active_classic_preset.clone();
         let prev_floating = self.floating_menu_pos;
+        let prev_quick_keys = self.quick_keys_pos;
+        let prev_vm_pos = self.virtual_mouse_pos;
+        let prev_vm_icon = self.virtual_mouse_icon.clone();
         let prev_invert_y = self.invert_y;
         let prev_vm_enabled = self.virtual_mouse_enabled;
         let prev_vm_sens = self.virtual_mouse_sensitivity;
@@ -1512,6 +1601,9 @@ impl Settings {
         loaded.active_mcpe_preset = prev_mcpe;
         loaded.active_classic_preset = prev_classic;
         loaded.floating_menu_pos = prev_floating;
+        loaded.quick_keys_pos = prev_quick_keys;
+        loaded.virtual_mouse_pos = prev_vm_pos;
+        loaded.virtual_mouse_icon = prev_vm_icon;
         loaded.invert_y = prev_invert_y;
         loaded.virtual_mouse_enabled = prev_vm_enabled;
         loaded.keyboard_button = self.keyboard_button;
@@ -1999,6 +2091,9 @@ impl Settings {
             self.active_mcpe_preset = prev_mcpe;
             self.active_classic_preset = prev_classic;
             self.floating_menu_pos = prev_floating;
+            self.quick_keys_pos = prev_quick_keys;
+            self.virtual_mouse_pos = prev_vm_pos;
+            self.virtual_mouse_icon = prev_vm_icon;
             self.invert_y = prev_invert_y;
             self.virtual_mouse_enabled = prev_vm_enabled;
             self.keyboard_button = keyboard_button;
@@ -2040,6 +2135,9 @@ impl Settings {
         loaded.active_mcpe_preset = active.active_mcpe_preset;
         loaded.active_classic_preset = active.active_classic_preset;
         loaded.floating_menu_pos = active.floating_menu_pos;
+        loaded.quick_keys_pos = active.quick_keys_pos;
+        loaded.virtual_mouse_pos = active.virtual_mouse_pos;
+        loaded.virtual_mouse_icon = active.virtual_mouse_icon;
         loaded.invert_y = active.invert_y;
         loaded.virtual_mouse_enabled = active.virtual_mouse_enabled;
         loaded.keyboard_button = active.keyboard_button;

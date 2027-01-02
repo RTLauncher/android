@@ -411,11 +411,10 @@ impl Config {
             }
         }
         settings.save(&options_path);
-        let touch_path = crate::ha_launcher::client::touch::Settings::touch_config_file(&game);
         let mut touch_cfg = crate::ha_launcher::client::touch::Settings::load_home(&game);
         touch_cfg.disable_game_animations = self.disable_game_animations;
         touch_cfg.resolution_scale_percent = settings.horizon.resolution_scale.clamp(25, 100);
-        let _ = touch_cfg.save_to(&touch_path);
+        let _ = touch_cfg.save_home(&game);
     }
 }
 enum Reply {

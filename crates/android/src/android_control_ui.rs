@@ -33,6 +33,10 @@ pub struct TouchUi {
     /// Background" row.
     pub pause_in_background: bool,
     pub expanded: bool,
+    /// Normalized `[x, y]` anchor of the draggable Quick Keys `"..."` button (`0.0..=1.0`).
+    pub quick_keys_pos: [f32; 2],
+    /// Active drag `(touch_id, start_gui, grab_offset, moved)` on the Quick Keys `"..."` handle.
+    pub quick_keys_drag: Option<(u64, [f32; 2], [f32; 2], bool)>,
     pub floating_menu: bool,
     pub floating_drag: Option<(u64, [f32; 2], bool)>,
     pub hub_tab: u8,
@@ -109,6 +113,8 @@ impl Default for TouchUi {
             resolution_scale: Cell::new(100),
             pause_in_background: true,
             expanded: false,
+            quick_keys_pos: [0.006, 0.01],
+            quick_keys_drag: None,
             floating_menu: false,
             floating_drag: None,
             hub_tab: 0,
@@ -458,6 +464,42 @@ pub fn draw_pointer(batch: &mut HudBatch, atlas: &HudAtlas, cursor: (f32, f32), 
     );
 }
 
+/// Draws a custom 32x32 RGBA cursor icon when loaded from `config/cursor/`,
+/// otherwise falls back to [`draw_pointer`].
+pub fn draw_pointer_with_sprite(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    cursor: (f32, f32),
+    scale: f32,
+    custom_sprite: Option<(&str, &[u8])>,
+) {
+    if let Some((sprite, pixels)) = custom_sprite
+        && pixels.len() == 32 * 32 * 4
+        && let Some(rect) = atlas.sprites.get(sprite)
+    {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
+        let sw = batch.width.max(1.0);
+        let sh = batch.height.max(1.0);
+        let draw_size = (sh * 0.052).clamp(12.0, 15.5) * scale;
+        let x = cursor.0.clamp(0.0, (sw - 3.0 * scale).max(0.0));
+        let y = cursor.1.clamp(0.0, (sh - 3.0 * scale).max(0.0));
+        batch.patches.push(crate::font::Patch {
+            x: (rect.u0 * atlas.width as f32).round() as u32,
+            y: (rect.v0 * atlas.height as f32).round() as u32,
+            width: 32,
+            height: 32,
+            rgba: pixels.to_vec(),
+        });
+        batch.sprite_scaled(atlas, sprite, x, y, draw_size, draw_size, u32::MAX);
+        return;
+    }
+    draw_pointer(batch, atlas, cursor, scale);
+}
+
 impl TouchUi {
     /// Ensures the virtual mouse cursor spawns at the exact center `(width * 0.5, height * 0.5)`
     /// of the playable viewport and scales proportionally across viewport/orientation changes
@@ -663,6 +705,7 @@ impl TouchUi {
         self.controls_opacity_dragging = false;
         self.custom_kb_drag = None;
         self.hub_scroll_drag = None;
+        self.quick_keys_drag = None;
     }
     pub fn cancel_relative(&mut self) {
         self.relative = None;
@@ -827,38 +870,89 @@ impl TouchUi {
             Gesture::None
         }
     }
-    pub fn action(&self, _w: f32, _h: f32, p: [f32; 2], _menu: bool) -> Option<Action> {
-        let p = [
-            p[0] + if self.hub_visible { 0. } else { 36. },
-            p[1] - self.utility_offset_y,
-        ];
-        if (self.expanded || (!self.classic_mode && self.more_button_visible))
-            && (3.0..23.0).contains(&p[1])
+    /// Top-left GUI coordinate of the Quick Keys `"..."` button, clamped inside `[w, h]`.
+    pub fn quick_keys_origin(&self, w: f32, h: f32) -> [f32; 2] {
+        let panel_w = if self.expanded { 200.0 } else { 33.0 };
+        let panel_h = if self.expanded { 214.0 } else { 20.0 };
+        let max_x = (w - panel_w).max(0.0);
+        let max_y = (h - panel_h - self.utility_offset_y).max(0.0);
+        let px = if self.quick_keys_pos[0].is_finite() {
+            (self.quick_keys_pos[0].clamp(0.0, 1.0) * w).clamp(0.0, max_x)
+        } else {
+            (0.006 * w).clamp(0.0, max_x)
+        };
+        let py = if self.quick_keys_pos[1].is_finite() {
+            (self.quick_keys_pos[1].clamp(0.0, 1.0) * h).clamp(0.0, max_y)
+        } else {
+            (0.01 * h).clamp(0.0, max_y)
+        };
+        [px, py + self.utility_offset_y]
+    }
+    /// Hit-tests the draggable `"..."` handle and returns its current GUI origin.
+    pub fn hit_quick_keys_handle(&self, w: f32, h: f32, p: [f32; 2]) -> Option<[f32; 2]> {
+        if !self.expanded && (self.classic_mode || !self.more_button_visible) {
+            return None;
+        }
+        let origin = self.quick_keys_origin(w, h);
+        if (origin[0]..origin[0] + 33.0).contains(&p[0])
+            && (origin[1]..origin[1] + 20.0).contains(&p[1])
         {
-            if (39.0..72.0).contains(&p[0]) {
+            Some(origin)
+        } else {
+            None
+        }
+    }
+    /// Moves the Quick Keys anchor while dragging, clamped cleanly to `[w, h]`.
+    pub fn move_quick_keys(&mut self, w: f32, h: f32, grab_offset: [f32; 2], p: [f32; 2]) {
+        let panel_w = if self.expanded { 200.0 } else { 33.0 };
+        let panel_h = if self.expanded { 214.0 } else { 20.0 };
+        let max_x = (w - panel_w).max(0.0);
+        let max_y = (h - panel_h - self.utility_offset_y).max(0.0);
+        let nx = (p[0] - grab_offset[0]).clamp(0.0, max_x);
+        let ny = (p[1] - grab_offset[1] - self.utility_offset_y).clamp(0.0, max_y);
+        self.quick_keys_pos = [
+            if w > 1.0 {
+                (nx / w).clamp(0.0, 1.0)
+            } else {
+                0.006
+            },
+            if h > 1.0 {
+                (ny / h).clamp(0.0, 1.0)
+            } else {
+                0.01
+            },
+        ];
+    }
+    pub fn action(&self, w: f32, h: f32, p: [f32; 2], _menu: bool) -> Option<Action> {
+        let origin = self.quick_keys_origin(w, h);
+        let lx = p[0] - origin[0];
+        let ly = p[1] - origin[1];
+        if (self.expanded || (!self.classic_mode && self.more_button_visible))
+            && (0.0..20.0).contains(&ly)
+        {
+            if (0.0..33.0).contains(&lx) {
                 return Some(Action::More);
             }
-            if self.expanded && (75.0..123.0).contains(&p[0]) {
+            if self.expanded && (36.0..84.0).contains(&lx) {
                 return Some(Action::VirtualMouse);
             }
-            if self.expanded && (126.0..162.0).contains(&p[0]) {
+            if self.expanded && (87.0..123.0).contains(&lx) {
                 return Some(Action::ToggleGui);
             }
         }
-        let p = [p[0] - if self.hub_visible { 0. } else { 36. }, p[1]];
-        if self.expanded && (195.0..215.0).contains(&p[1]) {
-            if (3.0..51.0).contains(&p[0]) {
+        if self.expanded && (192.0..212.0).contains(&ly) {
+            if (0.0..48.0).contains(&lx) {
                 return Some(Action::LatchF3);
             }
-            if (53.0..113.0).contains(&p[0]) {
+            if (50.0..110.0).contains(&lx) {
                 return Some(Action::CustomHud);
             }
-            if (115.0..173.0).contains(&p[0]) {
+            if (112.0..170.0).contains(&lx) {
                 return Some(Action::CycleRes);
             }
         }
-        if self.expanded && (3.0..203.0).contains(&p[0]) && (27.0..195.0).contains(&p[1]) {
-            let (x, y) = (p[0] - 3.0, p[1] - 27.0);
+        if self.expanded && (0.0..200.0).contains(&lx) && (24.0..192.0).contains(&ly) {
+            let (x, y) = (lx, ly - 24.0);
             if x % 50.0 >= 48.0 || y % 24.0 >= 20.0 {
                 return None;
             }
@@ -875,74 +969,47 @@ impl TouchUi {
         let prev_opacity = crate::android_controls::current_hud_opacity_scale();
         // Quick Keys ignore global controls transparency.
         crate::android_controls::set_current_hud_opacity_scale(1.0);
+        let [ox, oy] = self.quick_keys_origin(b.width, b.height);
         if !self.expanded {
             if self.more_button_visible && !self.classic_mode {
-                button(
-                    b,
-                    a,
-                    "...",
-                    if self.hub_visible { 39. } else { 3. },
-                    3.0 + self.utility_offset_y,
-                    33.0,
-                );
+                button(b, a, "...", ox, oy, 33.0);
             }
             crate::android_controls::set_current_hud_opacity_scale(prev_opacity);
             return;
         }
-        for (label, x, width) in [
-            ("...", 39.0, 33.0),
+        for (label, dx, width) in [
+            ("...", 0.0, 33.0),
             (
                 if self.virtual_mouse {
                     "Mouse*"
                 } else {
                     "Mouse"
                 },
-                75.0,
+                36.0,
                 48.0,
             ),
-            ("GUI", 126.0, 36.0),
+            ("GUI", 87.0, 36.0),
         ] {
-            button(
-                b,
-                a,
-                label,
-                x - if self.hub_visible { 0. } else { 36. },
-                3.0 + self.utility_offset_y,
-                width,
-            );
+            button(b, a, label, ox + dx, oy, width);
         }
         button(
             b,
             a,
             if self.f3_latched { "F3 ON" } else { "HoldF3" },
-            3.0,
-            195.0 + self.utility_offset_y,
+            ox,
+            oy + 192.0,
             48.0,
         );
-        button(
-            b,
-            a,
-            "Custom HUD",
-            53.0,
-            195.0 + self.utility_offset_y,
-            60.0,
-        );
+        button(b, a, "Custom HUD", ox + 50.0, oy + 192.0, 60.0);
         let res_label = format!("Res: {}%", self.resolution_scale.get().clamp(20, 100));
-        button(
-            b,
-            a,
-            &res_label,
-            115.0,
-            195.0 + self.utility_offset_y,
-            58.0,
-        );
+        button(b, a, &res_label, ox + 112.0, oy + 192.0, 58.0);
         for (i, (label, _)) in KEYS.iter().enumerate() {
             button(
                 b,
                 a,
                 label,
-                3.0 + (i % 4) as f32 * 50.0,
-                27.0 + self.utility_offset_y + (i / 4) as f32 * 24.0,
+                ox + (i % 4) as f32 * 50.0,
+                oy + 24.0 + (i / 4) as f32 * 24.0,
                 48.0,
             );
         }
@@ -5713,8 +5780,32 @@ mod tests {
         ui.expanded = true;
         assert!(matches!(
             ui.action(427., 267., [55., 13.], false),
-            Some(Action::Key(KeyCode::F3))
+            Some(Action::VirtualMouse)
         ));
+    }
+    #[test]
+    fn quick_keys_handle_moves_and_stays_clamped_in_viewport() {
+        let mut ui = TouchUi {
+            hub_visible: false,
+            more_button_visible: true,
+            ..Default::default()
+        };
+        let origin = ui.hit_quick_keys_handle(400., 240., [10., 10.]).unwrap();
+        ui.move_quick_keys(400., 240., [10. - origin[0], 10. - origin[1]], [250., 120.]);
+        let moved = ui.quick_keys_origin(400., 240.);
+        assert!((moved[0] - 240.).abs() < 1.5);
+        assert!((moved[1] - 110.).abs() < 1.5);
+        assert!(matches!(
+            ui.action(400., 240., [moved[0] + 10., moved[1] + 10.], false),
+            Some(Action::More)
+        ));
+        // Expanding near the edge clamps inside viewport without altering saved anchor.
+        let saved = ui.quick_keys_pos;
+        ui.move_quick_keys(400., 240., [0., 0.], [500., 500.]);
+        ui.expanded = true;
+        let exp = ui.quick_keys_origin(400., 240.);
+        assert!(exp[0] + 200. <= 400.1 && exp[1] + 214. <= 240.1);
+        assert_ne!(saved, ui.quick_keys_pos);
     }
     #[test]
     fn menu_pointer_can_be_hidden_and_restored_without_disabling_virtual_mouse() {

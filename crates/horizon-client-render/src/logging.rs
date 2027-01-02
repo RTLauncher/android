@@ -209,6 +209,9 @@ pub fn config_dir(home: &Path) -> PathBuf {
     home_of(home).join("config")
 }
 pub fn settings_file(home: &Path) -> PathBuf {
+    config_dir(home).join("settings.yml")
+}
+pub fn legacy_settings_json_file(home: &Path) -> PathBuf {
     config_dir(home).join("settings.json")
 }
 pub fn player_file(home: &Path) -> PathBuf {
@@ -218,7 +221,13 @@ pub fn servers_file(home: &Path) -> PathBuf {
     config_dir(home).join("servers.json")
 }
 pub fn skins_file(home: &Path) -> PathBuf {
+    player_file(home)
+}
+pub fn legacy_skins_file(home: &Path) -> PathBuf {
     config_dir(home).join("skins.json")
+}
+pub fn cursor_dir(home: &Path) -> PathBuf {
+    config_dir(home).join("cursor")
 }
 pub fn debug_profile_file(home: &Path) -> PathBuf {
     config_dir(home).join("debug-profile.json")

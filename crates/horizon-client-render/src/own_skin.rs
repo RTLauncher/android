@@ -15,9 +15,11 @@ use std::path::Path;
 pub const DIR: &str = "minecraft/skins";
 const SKIN: &str = "skin";
 const MODEL: &str = "model";
-/// Each profile's choice (`config/skins.json`): `{"<profile key>": {"skin": "a.png", "model":
-/// "slim"}}`, `skin` null for the profile's own (its account's, else the default one).
-pub const PROFILES: &str = "config/skins.json";
+/// Each profile's choice (`config/player.json` under `"skins"`):
+/// `{"skins": {"<profile key>": {"skin": "a.png", "model": "slim"}}}`, `skin` null for the
+/// profile's own (its account's, else the default one).
+pub const PROFILES: &str = "config/player.json";
+const SKINS_KEY: &str = "skins";
 const LEGACY_PROFILES: &str = "horizon-skins.json";
 /// The largest skin file read for an upload, as Horizon Android's import takes.
 const MAX_UPLOAD: u64 = 1024 * 1024;
@@ -126,14 +128,42 @@ fn profile_entry<'a>(
 }
 
 fn profiles_path(dir: &Path) -> std::path::PathBuf {
-    crate::logging::skins_file(dir)
+    crate::logging::player_file(dir)
+}
+
+fn read_player_object(dir: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let mut text = String::new();
+    let target = profiles_path(dir);
+    let read = std::fs::File::open(target)
+        .and_then(|file| file.take(256 * 1024).read_to_string(&mut text));
+    match read.ok().and_then(|_| serde_json::from_str(&text).ok()) {
+        Some(serde_json::Value::Object(all)) => all,
+        _ => {
+            let mut map = serde_json::Map::new();
+            let legacy = crate::logging::home_of(dir).join("horizon-player.txt");
+            if let Ok(raw) = std::fs::read_to_string(legacy) {
+                for line in raw.lines().map(|l| l.trim_end_matches('\r')) {
+                    if let Some((k, v)) = line.split_once(':') {
+                        map.insert(k.to_owned(), serde_json::Value::String(v.to_owned()));
+                    }
+                }
+            }
+            map
+        }
+    }
 }
 
 fn write_profiles(
     dir: &Path,
     all: &serde_json::Map<String, serde_json::Value>,
 ) -> std::io::Result<()> {
-    let text = serde_json::to_string_pretty(all).map_err(std::io::Error::other)?;
+    let mut player = read_player_object(dir);
+    player.insert(
+        SKINS_KEY.into(),
+        serde_json::Value::Object(all.clone()),
+    );
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(player))
+        .map_err(std::io::Error::other)?;
     let target = profiles_path(dir);
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
@@ -166,21 +196,27 @@ pub enum Upload {
     Failed(String),
 }
 
-/// [`PROFILES`] as it is: empty when missing, too large or not an object of the profiles.
+/// Profile skin/cape map inside `config/player.json` (`"skins"`), falling back read-only
+/// to legacy `config/skins.json` and `horizon-skins.json`.
 fn read_profiles(dir: &Path) -> serde_json::Map<String, serde_json::Value> {
-    let mut text = String::new();
-    let target = profiles_path(dir);
-    let source = if target.is_file() {
-        target
-    } else {
-        crate::logging::home_of(dir).join(LEGACY_PROFILES)
-    };
-    let read = std::fs::File::open(source)
-        .and_then(|file| file.take(256 * 1024).read_to_string(&mut text));
-    match read.ok().and_then(|_| serde_json::from_str(&text).ok()) {
-        Some(serde_json::Value::Object(all)) => all,
-        _ => serde_json::Map::new(),
+    let player = read_player_object(dir);
+    if let Some(serde_json::Value::Object(skins)) = player.get(SKINS_KEY) {
+        return skins.clone();
     }
+    for legacy in [
+        crate::logging::legacy_skins_file(dir),
+        crate::logging::home_of(dir).join(LEGACY_PROFILES),
+    ] {
+        let mut text = String::new();
+        let read = std::fs::File::open(legacy)
+            .and_then(|file| file.take(256 * 1024).read_to_string(&mut text));
+        if let Some(serde_json::Value::Object(all)) =
+            read.ok().and_then(|_| serde_json::from_str(&text).ok())
+        {
+            return all;
+        }
+    }
+    serde_json::Map::new()
 }
 
 /// The profile `key`'s choice in [`PROFILES`], if it made one.
@@ -504,7 +540,7 @@ mod tests {
         // A path is no file of the folder; a damaged file is no choice at all.
         fs::write(
             d.join(PROFILES),
-            r#"{"offline:Alex": {"skin": "../x.png", "model": "slim"}}"#,
+            r#"{"name": "Alex", "skins": {"offline:Alex": {"skin": "../x.png", "model": "slim"}}}"#,
         )
         .unwrap();
         assert_eq!(
@@ -514,6 +550,7 @@ mod tests {
                 slim: true
             }
         );
+        assert_eq!(offline_name::value(&d, "name").as_deref(), Some("Alex"));
         fs::write(d.join(PROFILES), "not json").unwrap();
         assert_eq!(SkinChoice::for_profile(&d, Some("offline:Alex")), none);
         let _ = fs::remove_dir_all(&d);
@@ -560,11 +597,24 @@ mod tests {
         default.save(&d).unwrap();
         assert_eq!(SkinChoice::load(&d), default);
         assert_eq!(
-            fs::read_to_string(d.join(offline_name::FILE)).unwrap(),
-            "name:Alex_9\nchosen:true\nmodel:classic\n"
+            offline_name::value(&d, "name").as_deref(),
+            Some("Alex_9")
         );
+        assert_eq!(
+            offline_name::value(&d, "chosen").as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            offline_name::value(&d, "model").as_deref(),
+            Some("classic")
+        );
+        assert_eq!(offline_name::value(&d, "skin"), None);
         // A path in the file is not a skin of the folder.
-        fs::write(d.join(offline_name::FILE), "skin:../x.png\nmodel:slim\n").unwrap();
+        fs::write(
+            d.join(offline_name::FILE),
+            r#"{"skin":"../x.png","model":"slim"}"#,
+        )
+        .unwrap();
         assert_eq!(
             SkinChoice::load(&d),
             SkinChoice {

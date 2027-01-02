@@ -11,6 +11,7 @@ use horizon_client::{
     debug_keys::KeyAction,
 };
 use winit::event::{Touch, TouchPhase};
+mod cursor_icon;
 mod mobile_platform;
 mod touch_hud;
 
@@ -31,6 +32,9 @@ pub(super) struct MobileControls {
     was_in_menu: Option<bool>,
     /// The options changed the touch settings since they were last written (`mobile_options_apply`).
     touch_unsaved: bool,
+    cursor_icon_key: Option<(String, Option<std::time::SystemTime>, u64)>,
+    cursor_icon_rgba: Option<Vec<u8>>,
+    cursor_icon_checked_at: Option<Instant>,
 }
 
 /// Whether the touch controls draw: their menu state `drawn` is this frame's `now` (not one
@@ -187,6 +191,9 @@ impl Game<'_> {
         self.mobile.ui.classic_mode = false;
         self.mobile.ui.hub_visible = false;
         self.mobile.ui.more_button_visible = self.mobile.controls.settings.show_control_hub;
+        if self.mobile.ui.quick_keys_drag.is_none() {
+            self.mobile.ui.quick_keys_pos = self.mobile.controls.settings.quick_keys_pos;
+        }
         let opacity = self.mobile.controls.settings.global_opacity.clamp(0.0, 1.0);
         self.mobile.controls.hud_opacity_scale = opacity;
         horizon_client::android_controls::set_current_hud_opacity_scale(opacity);
@@ -219,11 +226,87 @@ impl Game<'_> {
             horizon_client::android_control_theme::set_android_dpi(w.scale_factor() as f32);
         }
         self.mobile.controls.settings = self.settings.touch.clone();
+        self.mobile.ui.quick_keys_pos = self.mobile.controls.settings.quick_keys_pos;
+        if let Some(b) = self.gui_batch() {
+            self.restore_virtual_cursor([b.width, b.height]);
+        }
+        self.refresh_cursor_icon(true);
         self.settings.touch.virtual_mouse_hidden = true;
         self.mobile.controls.settings.virtual_mouse_hidden = true;
         self.mobile.ui.menu_direct_pointer = true;
         self.mobile.ui.classic_in_game_mouse = false;
         self.mobile.touch_hud.ensure_loaded();
+    }
+    fn refresh_cursor_icon(&mut self, force: bool) {
+        let now = Instant::now();
+        if !force
+            && self
+                .mobile
+                .cursor_icon_checked_at
+                .is_some_and(|at| now.duration_since(at) < std::time::Duration::from_secs(2))
+        {
+            return;
+        }
+        self.mobile.cursor_icon_checked_at = Some(now);
+        let configured = self.mobile.controls.settings.virtual_mouse_icon.clone();
+        let Some(path) = cursor_icon::resolve_cursor_path(&Self::game_dir(), &configured) else {
+            self.mobile.cursor_icon_key = None;
+            self.mobile.cursor_icon_rgba = None;
+            return;
+        };
+        let meta = std::fs::metadata(&path).ok();
+        let key = (
+            path.to_string_lossy().into_owned(),
+            meta.as_ref().and_then(|m| m.modified().ok()),
+            meta.as_ref().map_or(0, |m| m.len()),
+        );
+        if self.mobile.cursor_icon_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.mobile.cursor_icon_key = Some(key);
+        match cursor_icon::load_cursor_rgba(&path) {
+            Ok(rgba) => self.mobile.cursor_icon_rgba = Some(rgba),
+            Err(err) => {
+                log::warn!("Custom cursor icon {}: {err}", path.display());
+                self.mobile.cursor_icon_rgba = None;
+            }
+        }
+    }
+    fn restore_virtual_cursor(&mut self, [w, h]: [f32; 2]) {
+        if !w.is_finite() || !h.is_finite() || w <= 1.0 || h <= 1.0 {
+            return;
+        }
+        let [nx, ny] = self.mobile.controls.settings.virtual_mouse_pos;
+        let nx = if nx.is_finite() { nx.clamp(0.0, 1.0) } else { 0.5 };
+        let ny = if ny.is_finite() { ny.clamp(0.0, 1.0) } else { 0.5 };
+        self.cursor = (
+            (nx * w).clamp(0.0, (w - 1.0).max(0.0)),
+            (ny * h).clamp(0.0, (h - 1.0).max(0.0)),
+        );
+        self.mobile.ui.cursor_initialized = true;
+        self.mobile.ui.last_viewport = Some((w, h));
+    }
+    fn capture_virtual_cursor_pos(&mut self, [w, h]: [f32; 2]) -> bool {
+        if !w.is_finite()
+            || !h.is_finite()
+            || w <= 1.0
+            || h <= 1.0
+            || !self.cursor.0.is_finite()
+            || !self.cursor.1.is_finite()
+        {
+            return false;
+        }
+        let next = [
+            (self.cursor.0 / w).clamp(0.0, 1.0),
+            (self.cursor.1 / h).clamp(0.0, 1.0),
+        ];
+        let prev = self.mobile.controls.settings.virtual_mouse_pos;
+        if (next[0] - prev[0]).abs() <= 0.001 && (next[1] - prev[1]).abs() <= 0.001 {
+            return false;
+        }
+        self.mobile.controls.settings.virtual_mouse_pos = next;
+        self.settings.touch.virtual_mouse_pos = next;
+        true
     }
     pub(in crate::game) fn mobile_keyboard_active(&self) -> bool {
         mobile_platform::active()
@@ -252,6 +335,7 @@ impl Game<'_> {
             0.
         };
         self.android_poll_keyboard();
+        self.refresh_cursor_icon(false);
         self.mobile.touch_hud.poll_reload();
         self.mobile.frame_at = Some(Instant::now());
         let in_menu = self.pad_in_menu();
@@ -338,11 +422,17 @@ impl Game<'_> {
         self.mobile.ui.draw_keyboard(b, &self.gui.atlas);
         if in_menu && self.mobile.ui.virtual_mouse {
             let [x, y] = self.interface_origin();
-            ui::draw_pointer(
+            let custom = self
+                .mobile
+                .cursor_icon_rgba
+                .as_deref()
+                .map(|rgba| (cursor_icon::SPRITE, rgba));
+            ui::draw_pointer_with_sprite(
                 b,
                 &self.gui.atlas,
                 (self.cursor.0 + x, self.cursor.1 + y),
                 tc.settings.virtual_mouse_pointer_scale,
+                custom,
             );
         }
     }
@@ -784,6 +874,13 @@ impl Game<'_> {
         self.mobile.ui.release_all_mouse();
         self.mobile.ui.cancel();
         let enable = !self.mobile.ui.virtual_mouse;
+        if let Some(b) = self.gui_batch() {
+            if !enable {
+                self.capture_virtual_cursor_pos([b.width, b.height]);
+            } else if !self.mobile.ui.cursor_initialized {
+                self.restore_virtual_cursor([b.width, b.height]);
+            }
+        }
         let in_menu = self.pad_in_menu();
         self.mobile.controls.settings.virtual_mouse_enabled = enable;
         self.mobile.controls.settings.virtual_mouse_hidden = !enable;
@@ -791,7 +888,7 @@ impl Game<'_> {
         self.mobile.ui.menu_direct_pointer = !enable;
         self.mobile.ui.classic_in_game_mouse = false;
         self.settings.touch = self.mobile.controls.settings.clone();
-        let _ = self.mobile.controls.settings.save();
+        let _ = self.mobile.controls.settings.save_home(&Self::game_dir());
         self.android_sync_pointer();
         self.android_touch_haptic(14);
     }
@@ -1170,9 +1267,13 @@ impl Game<'_> {
         }
         self.mobile.ui.virtual_mouse = true;
         if let Some(b) = self.gui_batch() {
-            self.mobile
-                .ui
-                .sync_viewport_cursor(&mut self.cursor, [b.width, b.height]);
+            if !self.mobile.ui.cursor_initialized {
+                self.restore_virtual_cursor([b.width, b.height]);
+            } else {
+                self.mobile
+                    .ui
+                    .sync_viewport_cursor(&mut self.cursor, [b.width, b.height]);
+            }
         }
     }
 
@@ -1386,8 +1487,59 @@ impl Game<'_> {
             self.mobile.ui.utility_offset_y,
         );
         let p = area.local_point([t.location.x as f32, t.location.y as f32], b.scale);
+        if let Some((owner, start, grab_offset, mut moved)) = self.mobile.ui.quick_keys_drag
+            && owner == t.id
+        {
+            match t.phase {
+                TouchPhase::Moved => {
+                    if (p[0] - start[0]).hypot(p[1] - start[1]) > 5.0 {
+                        moved = true;
+                    }
+                    if moved {
+                        self.mobile
+                            .ui
+                            .move_quick_keys(b.width, b.height, grab_offset, p);
+                    }
+                    self.mobile.ui.quick_keys_drag = Some((owner, start, grab_offset, moved));
+                    return Ok(true);
+                }
+                TouchPhase::Ended => {
+                    self.mobile.ui.quick_keys_drag = None;
+                    self.mobile.controls.consume_ignored(t.id, true);
+                    if moved {
+                        self.mobile.controls.settings.quick_keys_pos =
+                            self.mobile.ui.quick_keys_pos;
+                        self.settings.touch.quick_keys_pos = self.mobile.ui.quick_keys_pos;
+                        let _ = self.mobile.controls.settings.save_home(&Self::game_dir());
+                    } else {
+                        self.mobile.ui.expanded = !self.mobile.ui.expanded;
+                    }
+                    return Ok(true);
+                }
+                _ => {
+                    self.mobile.ui.quick_keys_drag = None;
+                    self.mobile.controls.consume_ignored(t.id, true);
+                    return Ok(true);
+                }
+            }
+        }
         if t.phase == TouchPhase::Moved {
             return Ok(false);
+        }
+        if t.phase == TouchPhase::Started
+            && !self.mobile.ui.owns_relative(t.id)
+            && !self.mobile.ui.owns_gesture(t.id)
+            && let Some(origin) = self.mobile.ui.hit_quick_keys_handle(b.width, b.height, p)
+        {
+            self.mobile.controls.clear();
+            self.mobile.controls.ignore(t.id);
+            self.mobile.ui.quick_keys_drag = Some((
+                t.id,
+                p,
+                [p[0] - origin[0], p[1] - origin[1]],
+                false,
+            ));
+            return Ok(true);
         }
         // The button layout and pointer share the hub's safe-area coordinates.
         if t.phase == TouchPhase::Started
@@ -1764,6 +1916,11 @@ impl Game<'_> {
         );
         if t.phase == TouchPhase::Ended {
             self.android_virtual_mouse_clicks(events);
+        }
+        if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
+            && self.capture_virtual_cursor_pos([b.width, b.height])
+        {
+            let _ = self.mobile.controls.settings.save_home(&Self::game_dir());
         }
     }
     pub(super) fn android_virtual_mouse_clicks(

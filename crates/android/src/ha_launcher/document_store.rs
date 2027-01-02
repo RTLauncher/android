@@ -10,6 +10,7 @@ pub const ROOT: &str = "horizon";
 const DIRECTORY: &str = "vnd.android.document/directory";
 const MAX_CHILDREN: usize = 32768;
 const CONFIG_FILES: &[&str] = &[
+    "settings.yml",
     "settings.json",
     "player.json",
     "servers.json",

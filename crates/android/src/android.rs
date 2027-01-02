@@ -688,7 +688,9 @@ fn hide_from_gallery(home: &Path) {
 }
 
 fn has_saved_settings(dir: &Path) -> bool {
-    horizon_client::logging::settings_file(dir).exists() || dir.join("options.txt").exists()
+    horizon_client::logging::settings_file(dir).exists()
+        || horizon_client::logging::legacy_settings_json_file(dir).exists()
+        || dir.join("options.txt").exists()
 }
 
 /// The game folder: shared storage's once allowed (and what the player made in the app's own

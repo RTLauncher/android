@@ -63,7 +63,8 @@ final class GameFolder {
      * folder to it only when it is missing.
      */
     private static boolean hasSettings(File dir) {
-        return new File(dir, "config/settings.json").exists()
+        return new File(dir, "config/settings.yml").exists()
+                || new File(dir, "config/settings.json").exists()
                 || new File(dir, "options.txt").exists();
     }
 

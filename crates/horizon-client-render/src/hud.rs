@@ -2139,6 +2139,10 @@ impl HudAtlas {
         if !images.iter().any(|i| i.0 == mods_icon.0) {
             images.push(mods_icon);
         }
+        let custom_cursor = "gui/sprites/starexx/custom_cursor";
+        if !images.iter().any(|i| i.0 == custom_cursor) {
+            images.push((custom_cursor.into(), 32, 32, vec![0; 32 * 32 * 4]));
+        }
         // The controller's art, unless a pack brought its own (walked above, as a mod's GUI
         // textures are).
         for image in crate::pad_glyph::images().chain(crate::mark_sprite::image()) {

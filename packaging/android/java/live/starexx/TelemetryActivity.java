@@ -39,7 +39,8 @@ import java.util.concurrent.ThreadFactory;
  * Opening it does not load the game renderer or create a GPU context.
  */
 public final class TelemetryActivity extends Activity {
-    private static final String GRAPHICS_FILE = "config/settings.json";
+    private static final String GRAPHICS_FILE = "config/settings.yml";
+    private static final String LEGACY_JSON_FILE = "config/settings.json";
     private static final String LEGACY_GRAPHICS_FILE = "horizon-graphics.txt";
     private static final String GRAPHICS_KEY = "graphicsApi:";
     private static final String RENDERER_MARKER = "other/horizon-renderer-pending";
@@ -368,7 +369,31 @@ public final class TelemetryActivity extends Activity {
     }
 
     private String graphicsApi() {
-        File jsonFile = new File(gameFolder(), GRAPHICS_FILE);
+        File ymlFile = new File(gameFolder(), GRAPHICS_FILE);
+        if (ymlFile.isFile()) {
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(ymlFile), StandardCharsets.UTF_8))) {
+                boolean inGraphics = false;
+                for (String raw = in.readLine(); raw != null; raw = in.readLine()) {
+                    String trimmed = raw.trim();
+                    if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                        continue;
+                    }
+                    if (!raw.startsWith(" ") && !raw.startsWith("\t")) {
+                        inGraphics = trimmed.equals("graphics:");
+                        continue;
+                    }
+                    if (inGraphics && trimmed.startsWith(GRAPHICS_KEY)) {
+                        String val = trimmed.substring(GRAPHICS_KEY.length()).trim();
+                        val = val.replace("\"", "").replace("'", "");
+                        if (!val.isEmpty()) {
+                            return val;
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        File jsonFile = new File(gameFolder(), LEGACY_JSON_FILE);
         try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(jsonFile), StandardCharsets.UTF_8))) {
             StringBuilder sb = new StringBuilder();
             for (String line = in.readLine(); line != null; line = in.readLine()) {
@@ -410,30 +435,61 @@ public final class TelemetryActivity extends Activity {
         File folder = gameFolder();
         File file = new File(folder, GRAPHICS_FILE);
         try {
-            org.json.JSONObject root = new org.json.JSONObject();
+            ArrayList<String> lines = new ArrayList<String>();
             if (file.isFile()) {
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    for (String line = in.readLine(); line != null; line = in.readLine()) {
-                        sb.append(line).append('\n');
+                    for (String raw = in.readLine(); raw != null; raw = in.readLine()) {
+                        lines.add(raw);
                     }
-                    if (sb.length() > 0) {
-                        root = new org.json.JSONObject(sb.toString());
-                    }
-                } catch (Exception ignored) {
                 }
             }
-            org.json.JSONObject gfx = root.optJSONObject("graphics");
-            if (gfx == null) {
-                gfx = new org.json.JSONObject();
+            int gfxIdx = -1;
+            int keyIdx = -1;
+            int insertIdx = -1;
+            boolean inGraphics = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String raw = lines.get(i);
+                String trimmed = raw.trim();
+                if (!raw.startsWith(" ") && !raw.startsWith("\t") && !trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                    if (inGraphics) {
+                        insertIdx = i;
+                        break;
+                    }
+                    if (trimmed.equals("graphics:")) {
+                        inGraphics = true;
+                        gfxIdx = i;
+                    } else if (trimmed.equals("graphics: {}")) {
+                        lines.set(i, "graphics:");
+                        gfxIdx = i;
+                        insertIdx = i + 1;
+                        break;
+                    }
+                } else if (inGraphics && trimmed.startsWith(GRAPHICS_KEY)) {
+                    keyIdx = i;
+                    break;
+                }
             }
-            gfx.put("graphicsApi", api);
-            root.put("graphics", gfx);
+            if (keyIdx >= 0) {
+                lines.set(keyIdx, "  " + GRAPHICS_KEY + " " + api);
+            } else if (gfxIdx >= 0) {
+                int at = insertIdx >= 0 ? insertIdx : lines.size();
+                lines.add(at, "  " + GRAPHICS_KEY + " " + api);
+            } else {
+                if (!lines.isEmpty() && !lines.get(lines.size() - 1).trim().isEmpty()) {
+                    lines.add("");
+                }
+                lines.add("graphics:");
+                lines.add("  " + GRAPHICS_KEY + " " + api);
+            }
+            StringBuilder outText = new StringBuilder();
+            for (String line : lines) {
+                outText.append(line).append('\n');
+            }
             if (file.getParentFile() != null) {
                 file.getParentFile().mkdirs();
             }
             try (OutputStream out = new FileOutputStream(file)) {
-                out.write((root.toString(2) + "\n").getBytes(StandardCharsets.UTF_8));
+                out.write(outText.toString().getBytes(StandardCharsets.UTF_8));
             }
             new File(folder, RENDERER_MARKER).delete();
             new File(folder, "horizon-renderer-pending").delete();

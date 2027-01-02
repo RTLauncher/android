@@ -15,19 +15,20 @@ use crate::hud::{HudAtlas, HudBatch, Rect};
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use std::{cell::RefCell, collections::HashMap, path::Path};
 
-/// Reads a preference from `config/settings.json` (`preferences`), falling back to `horizon.txt`.
+/// Reads a preference from `config/settings.yml` (`preferences`), falling back to legacy `settings.json` / `horizon.txt`.
 pub fn preference(dir: &Path, key: &str) -> Option<String> {
     let settings = horizon_client_render::logging::settings_file(dir);
-    if let Ok(raw) = std::fs::read_to_string(&settings)
-        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-        && let Some(v) = val.get("preferences").and_then(|p| p.get(key))
-    {
-        return match v {
-            serde_json::Value::String(s) => Some(s.clone()),
-            serde_json::Value::Bool(b) => Some(b.to_string()),
-            serde_json::Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        };
+    let legacy_json = horizon_client_render::logging::legacy_settings_json_file(dir);
+    if let Ok(raw) = std::fs::read_to_string(&settings).or_else(|_| std::fs::read_to_string(&legacy_json)) {
+        let val = horizon_client_render::settings_yaml::parse_yaml(&raw);
+        if let Some(v) = val.get("preferences").and_then(|p| p.get(key)) {
+            return match v {
+                serde_json::Value::String(s) => Some(s.clone()),
+                serde_json::Value::Bool(b) => Some(b.to_string()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            };
+        }
     }
     let text = std::fs::read_to_string(dir.join("horizon.txt")).ok()?;
     text.lines().find_map(|l| {
@@ -35,15 +36,17 @@ pub fn preference(dir: &Path, key: &str) -> Option<String> {
         (k.trim() == key).then(|| v.trim().to_owned())
     })
 }
-/// Set (or with None remove) one preference inside `config/settings.json` (`preferences`).
+/// Set (or with None remove) one preference inside `config/settings.yml` (`preferences`).
 pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
     let settings = horizon_client_render::logging::settings_file(dir);
+    let legacy_json = horizon_client_render::logging::legacy_settings_json_file(dir);
     if let Some(parent) = settings.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let mut doc: serde_json::Value = std::fs::read_to_string(&settings)
+        .or_else(|_| std::fs::read_to_string(&legacy_json))
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .map(|s| horizon_client_render::settings_yaml::parse_yaml(&s))
         .unwrap_or_else(|| serde_json::json!({}));
     if !doc.is_object() {
         doc = serde_json::json!({});
@@ -62,9 +65,9 @@ pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
     } else {
         map.remove(key);
     }
-    if let Ok(text) = serde_json::to_string_pretty(&doc) {
-        let _ = std::fs::write(&settings, text + "\n");
-    }
+    let yaml = horizon_client_render::settings_yaml::to_yaml(&doc);
+    let temp = settings.with_extension("yml.tmp");
+    let _ = std::fs::write(&temp, yaml).and_then(|()| std::fs::rename(&temp, &settings));
 }
 
 /// The overlays' palette (`menu_style`) in the HUD's colour encoding, plus the

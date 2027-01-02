@@ -145,6 +145,7 @@ pub mod section_mask;
 pub mod server_terrain;
 pub mod settings;
 pub mod settings_shell;
+pub mod settings_yaml;
 pub mod shader_options;
 pub mod shader_pack_list;
 pub mod shader_ui;

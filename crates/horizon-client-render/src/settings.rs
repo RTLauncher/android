@@ -401,7 +401,10 @@ impl Settings {
         horizon_hooks::settings::engine::load(&mut |file| fs::read_to_string(dir?.join(file)).ok());
     }
     pub fn load(path: &Path) -> Self {
-        if path.extension().and_then(|e| e.to_str()) == Some("json") {
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml" | "json")
+        ) {
             return Self::load_json_bundle(path);
         }
         let mut horizon = path
@@ -525,15 +528,17 @@ impl Settings {
     fn load_json_bundle(path: &Path) -> Self {
         let raw_dir = path.parent().unwrap_or_else(|| Path::new("."));
         let home = crate::logging::home_of(raw_dir).to_path_buf();
+        let legacy_json = crate::logging::legacy_settings_json_file(&home);
         let legacy_options = home.join("options.txt");
-        if !path.is_file() && legacy_options.is_file() {
+        if !path.is_file() && !legacy_json.is_file() && legacy_options.is_file() {
             let migrated = Self::load(&legacy_options);
             migrated.save(path);
             return migrated;
         }
         let doc: serde_json::Value = fs::read_to_string(path)
+            .or_else(|_| fs::read_to_string(&legacy_json))
             .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .map(|s| crate::settings_yaml::parse_yaml(&s))
             .unwrap_or_else(|| serde_json::json!({}));
         let options_text = Self::json_to_kv(&doc["options"]);
         let graphics_text = Self::json_to_kv(&doc["graphics"]);
@@ -899,7 +904,10 @@ impl Settings {
     }
     pub fn save(&self, path: &Path) {
         self.describe_for_crashes();
-        if path.extension().and_then(|e| e.to_str()) == Some("json") {
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml" | "json")
+        ) {
             let raw_dir = path.parent().unwrap_or_else(|| Path::new("."));
             let home = crate::logging::home_of(raw_dir).to_path_buf();
             if let Some(parent) = path.parent() {
@@ -907,9 +915,11 @@ impl Settings {
             }
             let mut extras = self.extras.clone();
             extras.emote_key = self.keys.get("key.emote").to_owned();
+            let legacy_json = crate::logging::legacy_settings_json_file(&home);
             let existing_prefs = fs::read_to_string(path)
+                .or_else(|_| fs::read_to_string(&legacy_json))
                 .ok()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .map(|s| crate::settings_yaml::parse_yaml(&s))
                 .and_then(|v| v.get("preferences").cloned())
                 .unwrap_or_else(|| serde_json::json!({}));
             let bundle = serde_json::json!({
@@ -917,13 +927,13 @@ impl Settings {
                 "graphics": Self::kv_to_json(&self.horizon.serialize()),
                 "extras": Self::kv_to_json(&extras.serialize()),
                 "mods": Self::kv_to_json(&self.mods.serialize()),
-                "touch": serde_json::to_value(&self.touch).unwrap_or(serde_json::Value::Null),
+                "touch": self.touch.to_preferences_value(),
                 "preferences": existing_prefs,
             });
-            if let Ok(json) = serde_json::to_string_pretty(&bundle) {
-                if let Err(e) = fs::write(path, json + "\n") {
-                    log::warn!("Horizon: settings.json is not saved: {e}");
-                }
+            let yaml = crate::settings_yaml::to_yaml(&bundle);
+            let temp = path.with_extension("yml.tmp");
+            if let Err(e) = fs::write(&temp, yaml).and_then(|()| fs::rename(&temp, path)) {
+                log::warn!("Horizon: settings.yml is not saved: {e}");
             }
             let ctrl_dir = crate::logging::controller_controls_dir(&home);
             self.controller.save(&ctrl_dir);
